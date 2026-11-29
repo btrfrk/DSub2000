@@ -4,10 +4,12 @@ android {
 	compileSdkVersion 36
 
 	defaultConfig {
-		applicationId "github.paroj.dsub2000"
+		// btrfrk fork: its own app ID, so it installs next to upstream's.
+		applicationId "btrfrk.dsub2000"
 		minSdkVersion 24
 		targetSdkVersion 36
-		versionCode 223
+		// fork-maint passes the UTC build time (yymmddHH) as buildNumber.
+		versionCode project.hasProperty('buildNumber') ? project.buildNumber.toInteger() : 223
 		versionName '5.8.2'
 		setProperty("archivesBaseName", "DSub2000_$versionName")
         resourceConfigurations += ['de', 'es', 'fr', 'hu', 'nl', 'pt-rPT', 'ru', 'sv', 'zh']
@@ -24,8 +26,24 @@ android {
 	buildFeatures {
 		buildConfig true
 	}
+	// Personal releases are signed with a key passed in as Gradle properties
+	// (personalKeystore, personalKeyAlias, personalKeyPasswordFile).
+	if (project.hasProperty('personalKeystore')) {
+		def pass = new File(project.personalKeyPasswordFile).text.trim()
+		signingConfigs {
+			personal {
+				storeFile file(project.personalKeystore)
+				storePassword pass
+				keyAlias project.personalKeyAlias
+				keyPassword pass
+			}
+		}
+	}
 	buildTypes {
 		release {
+			if (project.hasProperty('personalKeystore')) {
+				signingConfig signingConfigs.personal
+			}
 			minifyEnabled true
 			shrinkResources true
 			proguardFiles 'proguard.cfg'
