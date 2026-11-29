@@ -482,8 +482,8 @@
 	<string name="settings.song_press_play_next">Adds song as next song</string>
 	<string name="settings.song_press_play_last">Adds song to end of Now Playing Queue</string>
 	<string name="quick_filter.hint">Filter</string>
-	<string name="settings.list_cover_art">Cover Art in Lists</string>
-	<string name="settings.list_cover_art_summary">Show cover art next to folders, albums and playlists</string>
+	<string name="settings.list_cover_art">Large Cover Art in Lists</string>
+	<string name="settings.list_cover_art_summary">Show full-size cover art next to folders, albums and playlists instead of a small square</string>
 	<string name="settings.large_album_art">Large Album Art</string>
 	<string name="settings.large_album_art_summary">Display albums with large album art instead of in a list</string>
 	<string name="settings.admin_enabled">Admin Enabled</string>

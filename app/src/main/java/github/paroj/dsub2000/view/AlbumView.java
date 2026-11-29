@@ -22,6 +22,7 @@ package github.paroj.dsub2000.view;
 import android.content.Context;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.RatingBar;
@@ -55,6 +56,14 @@ public class AlbumView extends UpdateView2<MusicDirectory.Entry, ImageLoader> {
 		}
 
 		coverArtView = findViewById(R.id.album_coverart);
+		if(!cell) {
+			// The art sits in a frame with the rating bar; size the frame.
+			Util.sizeListArt((View) coverArtView.getParent());
+			ViewGroup.LayoutParams params = coverArtView.getLayoutParams();
+			params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+			params.height = ViewGroup.LayoutParams.MATCH_PARENT;
+			coverArtView.setLayoutParams(params);
+		}
 		titleView = (TextView) findViewById(R.id.album_title);
 		artistView = (TextView) findViewById(R.id.album_artist);
 
@@ -92,14 +101,6 @@ public class AlbumView extends UpdateView2<MusicDirectory.Entry, ImageLoader> {
 
 	public void onUpdateImageView() {
 		coverArtId = item.getCoverArt();
-		// In list rows the art sits in a fixed-size frame; hide both.
-		View frame = cell ? coverArtView : (View) coverArtView.getParent();
-		if(!Util.isListCoverArtEnabled(context)) {
-			frame.setVisibility(GONE);
-			imageTask = null;
-			return;
-		}
-		frame.setVisibility(VISIBLE);
 		imageTask = item2.loadImage(coverArtView, item, false, true);
 	}
 
