@@ -26,6 +26,7 @@ import github.paroj.dsub2000.R;
 import github.paroj.dsub2000.domain.Playlist;
 import github.paroj.dsub2000.util.ImageLoader;
 import github.paroj.dsub2000.util.SyncUtil;
+import github.paroj.dsub2000.util.Util;
 
 /**
  * Used to display albums in a {@code ListView}.
@@ -51,10 +52,16 @@ public class PlaylistView extends UpdateView<Playlist> {
 
 	protected void setObjectImpl(Playlist playlist) {
 		titleView.setText(playlist.getName());
-		imageTask = imageLoader.loadImage(coverArtView, playlist, false, true);
+		onUpdateImageView();
 	}
 
 	public void onUpdateImageView() {
+		if(!Util.isListCoverArtEnabled(context)) {
+			coverArtView.setVisibility(GONE);
+			imageTask = null;
+			return;
+		}
+		coverArtView.setVisibility(VISIBLE);
 		imageTask = imageLoader.loadImage(coverArtView, item, false, true);
 	}
 

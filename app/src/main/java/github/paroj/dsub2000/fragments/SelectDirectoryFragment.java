@@ -183,7 +183,7 @@ public class SelectDirectoryFragment extends SubsonicFragment implements Section
 		refreshLayout = (SwipeRefreshLayout) rootView.findViewById(R.id.refresh_layout);
 		refreshLayout.setOnRefreshListener(this);
 
-		if(Util.getPreferences(context).getBoolean(Constants.PREFERENCES_KEY_LARGE_ALBUM_ART, true)) {
+		if(Util.isLargeAlbumArt(context)) {
 			largeAlbums = true;
 		}
 
@@ -1148,7 +1148,12 @@ public class SelectDirectoryFragment extends SubsonicFragment implements Section
 	}
 
 	private void setupCoverArt(View header) {
-		setupCoverArtImpl((RecyclingImageView) header.findViewById(R.id.select_album_art));
+		RecyclingImageView art = (RecyclingImageView) header.findViewById(R.id.select_album_art);
+		if(!Util.isListCoverArtEnabled(context)) {
+			art.setVisibility(View.GONE);
+			return;
+		}
+		setupCoverArtImpl(art);
 	}
 	private void setupCoverArtImpl(RecyclingImageView coverArtView) {
 		final ImageLoader imageLoader = getImageLoader();
