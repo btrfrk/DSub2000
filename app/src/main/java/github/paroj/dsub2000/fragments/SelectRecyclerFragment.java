@@ -37,6 +37,7 @@ import github.paroj.dsub2000.R;
 import github.paroj.dsub2000.adapter.SectionAdapter;
 import github.paroj.dsub2000.service.MusicService;
 import github.paroj.dsub2000.service.MusicServiceFactory;
+import github.paroj.dsub2000.util.QuickFilter;
 import github.paroj.dsub2000.util.ProgressListener;
 import github.paroj.dsub2000.util.TabBackgroundTask;
 import github.paroj.dsub2000.view.FastScroller;
@@ -95,6 +96,7 @@ public abstract class SelectRecyclerFragment<T> extends SubsonicFragment impleme
 			refresh(false);
 		} else {
 			recyclerView.setAdapter(adapter = getAdapter(objects));
+			QuickFilter.reapply(rootView);
 		}
 
 		return rootView;
@@ -203,6 +205,7 @@ public abstract class SelectRecyclerFragment<T> extends SubsonicFragment impleme
 		public void done(List<T> result) {
 			if (result != null && !result.isEmpty()) {
 				recyclerView.setAdapter(adapter = getAdapter(result));
+				QuickFilter.reapply(rootView);
 				if(!fastScroller.isAttached()) {
 					fastScroller.attachRecyclerView(recyclerView);
 				}
