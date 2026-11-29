@@ -65,7 +65,7 @@ public class SelectPodcastsFragment extends SelectRecyclerFragment<Serializable>
 	public void onCreate(Bundle bundle) {
 		super.onCreate(bundle);
 		hasCoverArt = ServerInfo.checkServerVersion(context, "1.13") || Util.isOffline(context);
-		if (Util.getPreferences(context).getBoolean(Constants.PREFERENCES_KEY_LARGE_ALBUM_ART, true) && hasCoverArt) {
+		if (Util.isLargeAlbumArt(context) && hasCoverArt) {
 			largeAlbums = true;
 		}
 

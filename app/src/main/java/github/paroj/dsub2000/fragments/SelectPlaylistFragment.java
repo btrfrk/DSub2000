@@ -46,7 +46,7 @@ public class SelectPlaylistFragment extends SelectRecyclerFragment<Playlist> {
 	@Override
 	public void onCreate(Bundle bundle) {
 		super.onCreate(bundle);
-		if (Util.getPreferences(context).getBoolean(Constants.PREFERENCES_KEY_LARGE_ALBUM_ART, true)) {
+		if (Util.isLargeAlbumArt(context)) {
 			largeAlbums = true;
 		}
 	}

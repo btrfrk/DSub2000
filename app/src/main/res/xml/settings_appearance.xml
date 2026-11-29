@@ -83,6 +83,13 @@
 			android:defaultValue="false"/>
 
 		<github.paroj.dsub2000.view.MaterialSwitchPreference
+			android:title="@string/settings.list_cover_art"
+			android:summary="@string/settings.list_cover_art_summary"
+			android:key="listCoverArt"
+			android:defaultValue="false"/>
+
+		<github.paroj.dsub2000.view.MaterialSwitchPreference
+			android:dependency="listCoverArt"
 			android:title="@string/settings.large_album_art"
 			android:summary="@string/settings.large_album_art_summary"
 			android:key="largeAlbumArt"
