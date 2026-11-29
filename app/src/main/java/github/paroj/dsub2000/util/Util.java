@@ -55,6 +55,7 @@ import android.text.util.Linkify;
 import android.util.Log;
 import android.util.SparseArray;
 import android.view.View;
+import android.view.ViewGroup;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.Lifecycle;
 import android.view.ViewTreeObserver;
@@ -464,14 +465,33 @@ public final class Util {
 		return url.replace("c=" + Constants.REST_CLIENT_ID, "c=" + Constants.CHROMECAST_CLIENT_ID);
 	}
 
-	/** Cover art in list rows, list headers and album grids (off by default). */
-	public static boolean isListCoverArtEnabled(Context context) {
+	/** Full-size cover art in list rows, list headers and album grids (off by default). */
+	public static boolean isLargeListArt(Context context) {
 		return getPreferences(context).getBoolean(Constants.PREFERENCES_KEY_LIST_COVER_ART, false);
 	}
-	/** Large album art grids, only when list cover art is on. */
+	/** Large album art grids, only with full-size list art. */
 	public static boolean isLargeAlbumArt(Context context) {
-		return isListCoverArtEnabled(context)
+		return isLargeListArt(context)
 			&& getPreferences(context).getBoolean(Constants.PREFERENCES_KEY_LARGE_ALBUM_ART, true);
+	}
+	/**
+	 * Shrinks the art of a list row to a small square, so that all list rows
+	 * share one height, unless full-size list art is on. The placeholder
+	 * colour shows while the art loads and where a row has none.
+	 */
+	public static void sizeListArt(View art) {
+		if(isLargeListArt(art.getContext())) {
+			return;
+		}
+		Resources res = art.getResources();
+		int size = res.getDimensionPixelSize(R.dimen.AlbumArt_List);
+		int margin = res.getDimensionPixelSize(R.dimen.AlbumArt_ListMargin);
+		ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) art.getLayoutParams();
+		params.width = size;
+		params.height = size;
+		params.setMargins(margin, margin, 0, margin);
+		art.setLayoutParams(params);
+		art.setBackgroundColor(art.getContext().getColor(R.color.artPlaceholder));
 	}
 
 	public static boolean isTagBrowsing(Context context) {

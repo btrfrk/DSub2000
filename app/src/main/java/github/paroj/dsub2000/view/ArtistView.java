@@ -56,6 +56,7 @@ public class ArtistView extends UpdateView<Artist> {
 
         titleView = (TextView) findViewById(R.id.item_name);
 		coverArtView = findViewById(R.id.item_art);
+		Util.sizeListArt(coverArtView);
 		starButton = (ImageButton) findViewById(R.id.item_star);
 		starButton.setFocusable(false);
 		moreButton = (ImageView) findViewById(R.id.item_more);
@@ -81,8 +82,14 @@ public class ArtistView extends UpdateView<Artist> {
     	titleView.setText(artist.getName());
 		file = FileUtil.getArtistDirectory(context, artist);
 
-		if(imageLoader == null || !Util.isListCoverArtEnabled(context) || (artist.getCoverArt() == null && artist.getArtistImageUrl() == null)) {
-			coverArtView.setVisibility(GONE);
+		if(imageLoader == null || (artist.getCoverArt() == null && artist.getArtistImageUrl() == null)) {
+			if(Util.isLargeListArt(context)) {
+				coverArtView.setVisibility(GONE);
+			} else {
+				// The small square stays as a placeholder, like album rows.
+				coverArtView.setVisibility(VISIBLE);
+				((ImageView) coverArtView).setImageDrawable(null);
+			}
 			imageTask = null;
 		} else if(artist.getCoverArt() != null) {
 			coverArtView.setVisibility(VISIBLE);
