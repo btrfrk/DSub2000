@@ -167,27 +167,18 @@ public class ImageLoader {
 		Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
 		Canvas canvas = new Canvas(bitmap);
 
-		Paint color = new Paint();
-		color.setColor(primaryColor);
-		canvas.drawRect(0, 0, size, size * 2.0f / 3.0f, color);
+		// btrfrk: a quiet neutral tile with a centred note instead of the
+		// coloured block with album/artist text (which the UI shows anyway).
+		Paint background = new Paint();
+		background.setShader(new LinearGradient(0, 0, 0, size, Color.rgb(44, 44, 46), Color.rgb(30, 30, 32), Shader.TileMode.CLAMP));
+		canvas.drawRect(0, 0, size, size, background);
 
-		color.setShader(new LinearGradient(0, 0, 0, size / 3.0f, Color.rgb(82, 82, 82), Color.BLACK, Shader.TileMode.MIRROR));
-		canvas.drawRect(0, size * 2.0f / 3.0f, size, size, color);
-
-		if(topText != null || bottomText != null) {
-			Paint font = new Paint();
-			font.setFlags(Paint.ANTI_ALIAS_FLAG);
-			font.setColor(Color.WHITE);
-			font.setTextSize(3.0f + size * 0.07f);
-
-			if(topText != null) {
-				canvas.drawText(topText, size * 0.05f, size * 0.6f, font);
-			}
-
-			if(bottomText != null) {
-				canvas.drawText(bottomText, size * 0.05f, size * 0.8f, font);
-			}
-		}
+		Paint note = new Paint(Paint.ANTI_ALIAS_FLAG);
+		note.setColor(Color.rgb(120, 120, 124));
+		note.setTextAlign(Paint.Align.CENTER);
+		note.setTextSize(size * 0.42f);
+		Paint.FontMetrics fm = note.getFontMetrics();
+		canvas.drawText("♪", size / 2.0f, size / 2.0f - (fm.ascent + fm.descent) / 2.0f, note);
 
 		return bitmap;
 	}
