@@ -1152,7 +1152,7 @@ public class SelectDirectoryFragment extends SubsonicFragment implements Section
 
 	private void setupCoverArt(View header) {
 		RecyclingImageView art = (RecyclingImageView) header.findViewById(R.id.select_album_art);
-		if(!Util.isListCoverArtEnabled(context)) {
+		if(!Util.isLargeListArt(context)) {
 			art.setVisibility(View.GONE);
 			return;
 		}

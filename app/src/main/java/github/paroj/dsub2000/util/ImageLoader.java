@@ -21,10 +21,6 @@ package github.paroj.dsub2000.util;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.TransitionDrawable;
@@ -167,18 +163,9 @@ public class ImageLoader {
 		Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
 		Canvas canvas = new Canvas(bitmap);
 
-		// btrfrk: a quiet neutral tile with a centred note instead of the
-		// coloured block with album/artist text (which the UI shows anyway).
-		Paint background = new Paint();
-		background.setShader(new LinearGradient(0, 0, 0, size, Color.rgb(44, 44, 46), Color.rgb(30, 30, 32), Shader.TileMode.CLAMP));
-		canvas.drawRect(0, 0, size, size, background);
-
-		Paint note = new Paint(Paint.ANTI_ALIAS_FLAG);
-		note.setColor(Color.rgb(120, 120, 124));
-		note.setTextAlign(Paint.Align.CENTER);
-		note.setTextSize(size * 0.42f);
-		Paint.FontMetrics fm = note.getFontMetrics();
-		canvas.drawText("♪", size / 2.0f, size / 2.0f - (fm.ascent + fm.descent) / 2.0f, note);
+		// btrfrk: a plain neutral square instead of the coloured block with
+		// album/artist text, which the UI shows anyway.
+		canvas.drawColor(context.getColor(R.color.artPlaceholder));
 
 		return bitmap;
 	}

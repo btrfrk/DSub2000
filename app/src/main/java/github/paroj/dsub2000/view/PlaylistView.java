@@ -44,6 +44,9 @@ public class PlaylistView extends UpdateView<Playlist> {
 		LayoutInflater.from(context).inflate(largeCell ? R.layout.basic_cell_item : R.layout.basic_art_item, this, true);
 
 		coverArtView = findViewById(R.id.item_art);
+		if(!largeCell) {
+			Util.sizeListArt(coverArtView);
+		}
 		titleView = (TextView) findViewById(R.id.item_name);
 		moreButton = (ImageView) findViewById(R.id.item_more);
 
@@ -56,12 +59,6 @@ public class PlaylistView extends UpdateView<Playlist> {
 	}
 
 	public void onUpdateImageView() {
-		if(!Util.isListCoverArtEnabled(context)) {
-			coverArtView.setVisibility(GONE);
-			imageTask = null;
-			return;
-		}
-		coverArtView.setVisibility(VISIBLE);
 		imageTask = imageLoader.loadImage(coverArtView, item, false, true);
 	}
 
