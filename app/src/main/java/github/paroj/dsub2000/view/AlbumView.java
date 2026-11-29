@@ -21,6 +21,7 @@ package github.paroj.dsub2000.view;
 
 import android.content.Context;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.RatingBar;
@@ -41,9 +42,11 @@ public class AlbumView extends UpdateView2<MusicDirectory.Entry, ImageLoader> {
 	private TextView artistView;
 	private boolean showArtist = true;
 	private String coverArtId;
+	private final boolean cell;
 
 	public AlbumView(Context context, boolean cell) {
 		super(context);
+		this.cell = cell;
 
 		if(cell) {
 			LayoutInflater.from(context).inflate(R.layout.album_cell_item, this, true);
@@ -88,8 +91,16 @@ public class AlbumView extends UpdateView2<MusicDirectory.Entry, ImageLoader> {
 	}
 
 	public void onUpdateImageView() {
-		imageTask = item2.loadImage(coverArtView, item, false, true);
 		coverArtId = item.getCoverArt();
+		// In list rows the art sits in a fixed-size frame; hide both.
+		View frame = cell ? coverArtView : (View) coverArtView.getParent();
+		if(!Util.isListCoverArtEnabled(context)) {
+			frame.setVisibility(GONE);
+			imageTask = null;
+			return;
+		}
+		frame.setVisibility(VISIBLE);
+		imageTask = item2.loadImage(coverArtView, item, false, true);
 	}
 
 	@Override

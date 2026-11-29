@@ -464,6 +464,16 @@ public final class Util {
 		return url.replace("c=" + Constants.REST_CLIENT_ID, "c=" + Constants.CHROMECAST_CLIENT_ID);
 	}
 
+	/** Cover art in list rows, list headers and album grids (off by default). */
+	public static boolean isListCoverArtEnabled(Context context) {
+		return getPreferences(context).getBoolean(Constants.PREFERENCES_KEY_LIST_COVER_ART, false);
+	}
+	/** Large album art grids, only when list cover art is on. */
+	public static boolean isLargeAlbumArt(Context context) {
+		return isListCoverArtEnabled(context)
+			&& getPreferences(context).getBoolean(Constants.PREFERENCES_KEY_LARGE_ALBUM_ART, true);
+	}
+
 	public static boolean isTagBrowsing(Context context) {
 		return isTagBrowsing(context, Util.getActiveServer(context));
 	}

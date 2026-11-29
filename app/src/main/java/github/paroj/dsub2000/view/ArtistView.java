@@ -30,6 +30,7 @@ import github.paroj.dsub2000.domain.MusicDirectory;
 import github.paroj.dsub2000.util.FileUtil;
 import github.paroj.dsub2000.util.ImageLoader;
 import github.paroj.dsub2000.util.TouchDelegateUtil;
+import github.paroj.dsub2000.util.Util;
 
 import java.io.File;
 
@@ -80,7 +81,7 @@ public class ArtistView extends UpdateView2<Artist, Void> {
     	titleView.setText(artist.getName());
 		file = FileUtil.getArtistDirectory(context, artist);
 
-		if(imageLoader == null || (artist.getCoverArt() == null && artist.getArtistImageUrl() == null)) {
+		if(imageLoader == null || !Util.isListCoverArtEnabled(context) || (artist.getCoverArt() == null && artist.getArtistImageUrl() == null)) {
 			coverArtView.setVisibility(GONE);
 			imageTask = null;
 		} else if(artist.getCoverArt() != null) {

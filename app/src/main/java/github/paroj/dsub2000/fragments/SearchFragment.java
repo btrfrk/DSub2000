@@ -72,7 +72,7 @@ public class SearchFragment extends SubsonicFragment implements SectionAdapter.O
 		if(savedInstanceState != null) {
             searchResult = viewModel.getSearchResult().getValue();
 		}
-		largeAlbums = Util.getPreferences(context).getBoolean(Constants.PREFERENCES_KEY_LARGE_ALBUM_ART, true);
+		largeAlbums = Util.isLargeAlbumArt(context);
 	}
 
 	@Override
