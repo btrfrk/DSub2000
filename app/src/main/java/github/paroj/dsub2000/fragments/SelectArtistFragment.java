@@ -21,6 +21,7 @@ import github.paroj.dsub2000.domain.MusicDirectory.Entry;
 import github.paroj.dsub2000.domain.MusicFolder;
 import github.paroj.dsub2000.domain.ServerInfo;
 import github.paroj.dsub2000.service.MusicService;
+import github.paroj.dsub2000.util.QuickFilter;
 import github.paroj.dsub2000.util.Constants;
 import github.paroj.dsub2000.util.ProgressListener;
 import github.paroj.dsub2000.util.Util;
@@ -76,6 +77,7 @@ public class SelectArtistFragment extends SelectRecyclerFragment<Serializable> i
 		}
 
 		super.onCreateView(inflater, container, bundle);
+		QuickFilter.enable(rootView);
 
 		return rootView;
 	}

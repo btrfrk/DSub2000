@@ -114,6 +114,11 @@ public class EntryGridAdapter extends SectionAdapter<Entry> {
 		}
 	}
 
+	@Override
+	protected String getFilterText(Entry entry) {
+		return entry.getTitle() != null ? entry.getTitle() : entry.getAlbum();
+	}
+
 	public void setHeader(View header) {
 		this.header = header;
 		this.singleSectionHeader = true;

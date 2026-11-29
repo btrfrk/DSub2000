@@ -28,6 +28,7 @@ import java.util.List;
 
 import github.paroj.dsub2000.R;
 import github.paroj.dsub2000.domain.Artist;
+import github.paroj.dsub2000.domain.MusicDirectory;
 import github.paroj.dsub2000.domain.MusicDirectory.Entry;
 import github.paroj.dsub2000.domain.MusicFolder;
 import github.paroj.dsub2000.util.ImageLoader;
@@ -137,6 +138,16 @@ public class ArtistAdapter extends SectionAdapter<Serializable> implements FastS
 			Entry entry = (Entry) item;
 			songView.setObject(entry, checkable && !entry.isVideo());
 		}
+	}
+
+	@Override
+	protected String getFilterText(Serializable item) {
+		if(item instanceof Artist) {
+			return ((Artist) item).getName();
+		} else if(item instanceof MusicDirectory.Entry) {
+			return ((MusicDirectory.Entry) item).getTitle();
+		}
+		return null;
 	}
 
 	@Override
