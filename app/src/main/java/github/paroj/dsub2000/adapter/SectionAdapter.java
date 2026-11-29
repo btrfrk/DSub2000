@@ -38,6 +38,7 @@ import java.util.List;
 
 import github.paroj.dsub2000.R;
 import github.paroj.dsub2000.activity.SubsonicFragmentActivity;
+import github.paroj.dsub2000.util.QuickFilter;
 import github.paroj.dsub2000.util.Constants;
 import github.paroj.dsub2000.util.MenuUtil;
 import github.paroj.dsub2000.util.TouchDelegateUtil;
@@ -85,12 +86,56 @@ public abstract class SectionAdapter<T> extends RecyclerView.Adapter<UpdateViewH
 	public void replaceExistingData(List<T> section) {
 		this.sections = new ArrayList<>();
 		this.sections.add(section);
-		notifyDataSetChanged();
+		refilter();
 	}
 	public void replaceExistingData(List<String> headers, List<List<T>> sections) {
 		this.headers = headers;
 		this.sections = sections;
+		refilter();
+	}
+
+	// Quick filter: while a query is set, sections holds filtered copies of
+	// unfilteredSections.
+	private List<List<T>> unfilteredSections;
+	private String filterQuery = "";
+
+	public void setFilter(String query) {
+		String q = QuickFilter.normalize(query);
+		if(q.equals(filterQuery)) {
+			return;
+		}
+		if(unfilteredSections != null) {
+			sections = unfilteredSections;
+			unfilteredSections = null;
+		}
+		filterQuery = q;
+		refilter();
+	}
+
+	private void refilter() {
+		unfilteredSections = null;
+		if(!filterQuery.isEmpty()) {
+			String[] tokens = filterQuery.split(" ");
+			List<List<T>> filtered = new ArrayList<>();
+			for(List<T> section: sections) {
+				List<T> kept = new ArrayList<>();
+				for(T item: section) {
+					String text = getFilterText(item);
+					if(text == null || QuickFilter.matches(text, tokens)) {
+						kept.add(item);
+					}
+				}
+				filtered.add(kept);
+			}
+			unfilteredSections = sections;
+			sections = filtered;
+		}
 		notifyDataSetChanged();
+	}
+
+	/** The text the quick filter matches; null keeps the item regardless. */
+	protected String getFilterText(T item) {
+		return null;
 	}
 
 	@Override

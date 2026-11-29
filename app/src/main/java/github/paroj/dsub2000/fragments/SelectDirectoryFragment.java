@@ -43,6 +43,7 @@ import github.paroj.dsub2000.domain.ServerInfo;
 import github.paroj.dsub2000.domain.Share;
 import github.paroj.dsub2000.service.CachedMusicService;
 import github.paroj.dsub2000.service.DownloadService;
+import github.paroj.dsub2000.util.QuickFilter;
 import github.paroj.dsub2000.util.DrawableTint;
 import github.paroj.dsub2000.util.ImageLoader;
 
@@ -192,6 +193,7 @@ public class SelectDirectoryFragment extends SubsonicFragment implements Section
 		fastScroller = (FastScroller) rootView.findViewById(R.id.fragment_fast_scroller);
 		setupScrollList(recyclerView);
 		setupLayoutManager(recyclerView, largeAlbums);
+		QuickFilter.enable(rootView);
 
 		if(entries == null) {
 			if(primaryFragment || secondaryFragment) {
@@ -847,6 +849,7 @@ public class SelectDirectoryFragment extends SubsonicFragment implements Section
 		}
 
 		recyclerView.setAdapter(entryGridAdapter);
+		QuickFilter.reapply(rootView);
 		fastScroller.attachRecyclerView(recyclerView);
 		context.supportInvalidateOptionsMenu();
 
