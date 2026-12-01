@@ -106,7 +106,8 @@ public final class StreamPlayback {
                     new SegmentedExtractor(inner, durationUs, store::segmentStartFor)};
         } else {
             factory = () -> new KeyedDataSource(rendition.cacheKey, cacheReader.createDataSource());
-            extractors = new DefaultExtractorsFactory();
+            // Without a seek table, seek MP3/AAC by assuming a constant bit rate rather than not at all.
+            extractors = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
         }
         return new ProgressiveMediaSource.Factory(factory, extractors)
                 .setLoadErrorHandlingPolicy(new RetryPendingPolicy())

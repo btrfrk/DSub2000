@@ -276,6 +276,8 @@ public abstract class BackgroundTask<T> implements ProgressListener {
 				}
 			} finally {
 				thread = null;
+				// An interrupt aimed at this task must not reach the next one or kill the worker.
+				Thread.interrupted();
 			}
 		}
 

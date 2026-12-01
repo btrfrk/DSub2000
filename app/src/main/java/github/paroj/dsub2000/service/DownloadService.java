@@ -186,6 +186,8 @@ public class DownloadService extends MediaLibraryService {
 	private long pendingRequestStart = -1;
 	/** Stream failures re-prepared in a row; reset once playback is ready again. */
 	private int streamRecoveries;
+	/** Next track whose stream is being looked up, so only one lookup runs. */
+	private DownloadFile preparingNext;
 	private volatile List<long[]> availableRanges = Collections.emptyList();
 	private PlayerState playerState = IDLE;
 	private PlayerState nextPlayerState = IDLE;
@@ -1478,7 +1480,8 @@ public class DownloadService extends MediaLibraryService {
 		}
 		try {
 			if (remoteState == LOCAL) {
-				cachedPosition = mediaPlayer.getCurrentPosition();
+				// While the stream is still being prepared the player is empty; keep the start position.
+				if (playerState != DOWNLOADING) cachedPosition = mediaPlayer.getCurrentPosition();
 				mediaPlayer.stop();
 				setPlayerState(STOPPED);
 				return;
@@ -2060,8 +2063,9 @@ public class DownloadService extends MediaLibraryService {
 			// Ask the server how to stream the track, then play it while it downloads.
 			reset();
 			cachedPosition = position;
-			setPlayerState(PREPARING);
-			bufferTask = new PrepareStreamTask(currentPlaying, position, start);
+			// Not PREPARING: next/previous must keep working while the server is asked.
+			setPlayerState(DOWNLOADING);
+			bufferTask = new PrepareStreamTask(currentPlaying, position, start, true);
 			bufferTask.execute();
 		}
 	}
@@ -2342,6 +2346,11 @@ public class DownloadService extends MediaLibraryService {
 
 	private synchronized void startRequestedDownload(DownloadFile file, long start) {
 		if (!Util.isAllowedToDownload(this) || file.isWorkDone()) return;
+		// A download started meanwhile (e.g. by checkDownloads) may already serve it.
+		if (file.isWritingFrom(start)) {
+			priorityDownload = file;
+			return;
+		}
 		if (currentDownloading != null && currentDownloading != file) {
 			currentDownloading.cancelDownload();
 		}
@@ -2430,7 +2439,8 @@ public class DownloadService extends MediaLibraryService {
 			return;
 		}
 
-		if (priorityDownload != null && !(priorityDownload == currentDownloading && priorityDownload.isDownloading())) {
+		// The task calls checkDownloads() before it counts as finished, so look at its writer.
+		if (priorityDownload != null && !(priorityDownload == currentDownloading && priorityDownload.isWriting())) {
 			priorityDownload = null;
 		}
 
@@ -3207,36 +3217,40 @@ public class DownloadService extends MediaLibraryService {
 		private final DownloadFile downloadFile;
 		private final int position;
 		private final boolean start;
+		/** Play the track when ready (current track); otherwise only queue it as next. */
+		private final boolean play;
 
-		PrepareStreamTask(DownloadFile downloadFile, int position, boolean start) {
+		PrepareStreamTask(DownloadFile downloadFile, int position, boolean start, boolean play) {
 			super(instance);
 			this.downloadFile = downloadFile;
 			this.position = position;
 			this.start = start;
+			this.play = play;
 		}
 
 		@Override
 		public Void doInBackground() throws InterruptedException {
 			try {
-				downloadFile.resolveRendition(MusicServiceFactory.getMusicService(DownloadService.this));
+				downloadFile.resolveRendition(MusicServiceFactory.getMusicService(DownloadService.this), true);
 			} catch (InterruptedException e) {
 				throw e;
 			} catch (Exception e) {
 				Log.w(TAG, "Unable to prepare streaming " + downloadFile, e);
 				synchronized (DownloadService.this) {
-					if (!isCancelled() && downloadFile == currentPlaying) {
+					if (!play && preparingNext == downloadFile) preparingNext = null;
+					if (play && !isCancelled() && downloadFile == currentPlaying && playerState == DOWNLOADING) {
 						handleError(e);
 					}
 				}
 				return null;
 			}
 			synchronized (DownloadService.this) {
-				if (isCancelled()) return null;
-				if (downloadFile == currentPlaying && (playerState == PREPARING || playerState == IDLE)) {
+				if (!play) {
+					if (preparingNext == downloadFile) preparingNext = null;
+					if (downloadFile == nextPlaying) queueNextWhenReady();
+				} else if (!isCancelled() && downloadFile == currentPlaying && playerState == DOWNLOADING) {
 					// A seek while preparing moved cachedPosition.
-					doPlay(downloadFile, downloadFile == currentPlaying ? cachedPosition : position, start, false);
-				} else if (downloadFile == nextPlaying) {
-					queueNextWhenReady();
+					doPlay(downloadFile, cachedPosition, start, false);
 				}
 			}
 			return null;
@@ -3269,8 +3283,9 @@ public class DownloadService extends MediaLibraryService {
 		}
 		if (!next.isPlayable()) {
 			// Find out how to stream it, then queue it for a gapless transition.
-			if (Util.isAllowedToDownload(this)) {
-				new PrepareStreamTask(next, 0, false).execute();
+			if (Util.isAllowedToDownload(this) && preparingNext != next) {
+				preparingNext = next;
+				new PrepareStreamTask(next, 0, false, false).execute();
 			}
 			return;
 		}
