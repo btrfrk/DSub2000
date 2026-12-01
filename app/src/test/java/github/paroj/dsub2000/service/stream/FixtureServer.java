@@ -29,6 +29,8 @@ final class FixtureServer implements StreamConnector, AutoCloseable {
     final List<String> requests = Collections.synchronizedList(new ArrayList<>());
     /** Bytes per second each response is limited to; 0 means unlimited. */
     volatile int throttleBytesPerSecond;
+    /** Start times at or after this get an empty transcode, like a seek past the real end. */
+    volatile int endSeconds = Integer.MAX_VALUE;
     private final MockWebServer server = new MockWebServer();
 
     FixtureServer(byte[] file, byte[] segment) throws IOException {
@@ -89,10 +91,13 @@ final class FixtureServer implements StreamConnector, AutoCloseable {
     }
 
     private MockResponse serveTime(String path) {
-        requests.add("time " + path.substring(path.indexOf('?') + 1));
+        String query = path.substring(path.indexOf('?') + 1);
+        requests.add("time " + query);
+        int offset = Integer.parseInt(query.substring(query.indexOf('=') + 1));
+        byte[] body = offset >= endSeconds ? new byte[0] : segment;
         // A live transcode: no length, the body just ends.
         return throttle(new MockResponse().setResponseCode(200).addHeader("Content-Type", "audio/ogg")
-                .setChunkedBody(new Buffer().write(segment), 4096));
+                .setChunkedBody(new Buffer().write(body), 4096));
     }
 
     private MockResponse throttle(MockResponse response) {

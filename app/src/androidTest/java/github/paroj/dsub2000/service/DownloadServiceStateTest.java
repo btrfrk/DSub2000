@@ -12,6 +12,7 @@ import org.junit.Test;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Collections;
@@ -19,13 +20,13 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import github.paroj.dsub2000.activity.SubsonicFragmentActivity;
 import github.paroj.dsub2000.domain.MusicDirectory.Entry;
 import github.paroj.dsub2000.domain.PlayerState;
+import github.paroj.dsub2000.service.stream.Rendition;
 import github.paroj.dsub2000.util.Constants;
 import github.paroj.dsub2000.util.Util;
 
@@ -255,12 +256,16 @@ public class DownloadServiceStateTest {
     @Test
     public void temporaryPauseAndSeekSurviveWaitingForDownload() throws Exception {
         assumeTrue(Util.isAllowedToDownload(service));
-        AtomicBoolean available = new AtomicBoolean();
+        CountDownLatch available = new CountDownLatch(1);
         // Hold the existing local file back until the commands have been issued.
         DownloadFile delayed = new DownloadFile(service, service.getCurrentPlaying().getSong(), false) {
-            @Override public boolean isCompleteFileAvailable() { return available.get(); }
-            @Override public boolean isWorkDone() { return available.get(); }
+            @Override public boolean isCompleteFileAvailable() { return available.getCount() == 0; }
+            @Override public boolean isWorkDone() { return available.getCount() == 0; }
             @Override public void download(boolean highPerformanceWifi) { }
+            @Override public Rendition resolveRendition(MusicService musicService) throws Exception {
+                if (!available.await(10, TimeUnit.SECONDS)) throw new IOException("Track did not become available");
+                return null;
+            }
         };
         onMain(() -> {
             synchronized (service) {
@@ -270,8 +275,8 @@ public class DownloadServiceStateTest {
             }
             return null;
         });
-        // The first buffer check is queued ahead of this command. Waiting for
-        // bytes must leave the worker free to handle a pause and a seek.
+        // Waiting for the stream lookup must leave the worker free to handle a
+        // pause and a seek.
         CountDownLatch commands = new CountDownLatch(1);
         service.postPlaybackCommand(player -> {
             player.pause(true);
@@ -279,7 +284,7 @@ public class DownloadServiceStateTest {
             commands.countDown();
         });
         assertTrue(commands.await(5, TimeUnit.SECONDS));
-        available.set(true);
+        available.countDown();
         awaitState(PlayerState.PAUSED_TEMP);
         assertEquals(12000, position(), 200);
         assertPositionHeld();

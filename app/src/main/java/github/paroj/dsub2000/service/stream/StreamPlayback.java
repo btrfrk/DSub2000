@@ -13,6 +13,7 @@ import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.FileDataSource;
 import androidx.media3.datasource.TransferListener;
 import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.ContentMetadata;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
@@ -24,6 +25,7 @@ import androidx.media3.extractor.flac.FlacExtractor;
 import androidx.media3.extractor.mp3.Mp3Extractor;
 import androidx.media3.extractor.ogg.OggExtractor;
 import androidx.media3.extractor.ts.AdtsExtractor;
+import androidx.media3.extractor.wav.WavExtractor;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -46,13 +48,18 @@ public final class StreamPlayback {
 
     /** Gets missing data downloaded. Called on the player's loading thread; must not block. */
     public interface Kicker {
+        /** A writer is or will soon be downloading the data. */
+        int WAIT = 0;
+        /** The data can't be downloaded (offline, too many failures); playback fails. */
+        int UNAVAILABLE = 1;
         /**
-         * The player needs {@code key} from {@code position}.
-         *
-         * @return true when a writer is or will be downloading it; false when it can't be
-         *     downloaded, which fails playback
+         * The rest of a time segment is gone (its download failed or was evicted) and can only
+         * come from a new segment; the service re-prepares playback at the current position.
          */
-        boolean requestData(String key, long position);
+        int SEGMENT_LOST = 2;
+
+        /** The player needs {@code key} from {@code position}; returns one of the constants above. */
+        int requestData(String key, long position);
     }
 
     /** The player should retry the load: data was requested and may be there now. */
@@ -66,6 +73,13 @@ public final class StreamPlayback {
     public static final class DataUnavailableException extends IOException {
         DataUnavailableException(String key, long position) {
             super("Cannot download " + key + " at " + position);
+        }
+    }
+
+    /** The rest of a time segment can't be read; playback must restart at a new segment. */
+    public static final class SegmentLostException extends IOException {
+        SegmentLostException(String key, long position) {
+            super("Segment " + key + " lost at " + position);
         }
     }
 
@@ -110,6 +124,8 @@ public final class StreamPlayback {
             case "aac":
             case "adts":
                 return AdtsExtractor::new;
+            case "wav":
+                return WavExtractor::new;
             default:
                 return OggExtractor::new;
         }
@@ -139,6 +155,7 @@ public final class StreamPlayback {
         private final StreamCache streamCache;
         private final Kicker kicker;
         @Nullable private Uri uri;
+        private boolean endOfInput;
 
         KickDataSource(StreamCache streamCache, Kicker kicker) {
             super(/* isNetwork= */ false);
@@ -151,9 +168,16 @@ public final class StreamPlayback {
             uri = dataSpec.uri;
             String key = dataSpec.key;
             if (key == null) throw new IOException("No cache key for " + dataSpec.uri);
-            if (!kicker.requestData(key, dataSpec.position)) {
-                throw new DataUnavailableException(key, dataSpec.position);
+            // The cache reader may have opened before the length was known: past it is the end.
+            long length = ContentMetadata.getContentLength(streamCache.cache.getContentMetadata(key));
+            if (TrackStore.isEmptySegment(key) || (length != C.LENGTH_UNSET && dataSpec.position >= length)) {
+                endOfInput = true;
+                return 0;
             }
+            endOfInput = false;
+            int result = kicker.requestData(key, dataSpec.position);
+            if (result == Kicker.UNAVAILABLE) throw new DataUnavailableException(key, dataSpec.position);
+            if (result == Kicker.SEGMENT_LOST) throw new SegmentLostException(key, dataSpec.position);
             try {
                 streamCache.awaitData(key, dataSpec.position, WAIT_FOR_DATA_MS);
             } catch (InterruptedException e) {
@@ -165,6 +189,7 @@ public final class StreamPlayback {
 
         @Override
         public int read(byte[] buffer, int offset, int length) {
+            if (endOfInput) return C.RESULT_END_OF_INPUT;
             throw new IllegalStateException("Never opened");
         }
 
@@ -220,19 +245,24 @@ public final class StreamPlayback {
         }
     }
 
+    /**
+     * Waits for the writer instead of failing the load. Waiting matters: when open() throws,
+     * ExoPlayer retries from the previous load's read position, which would undo a seek, and a
+     * failing read of a stream without known duration makes it restart from the beginning.
+     * A cancelled load interrupts the wait.
+     */
     abstract static class ForwardingDataSource implements DataSource {
         final DataSource target;
+        @Nullable private DataSpec openSpec;
+        private long bytesRead;
 
         ForwardingDataSource(DataSource target) {
             this.target = target;
         }
 
-        /**
-         * Opens once the writer has data there. Waiting inside open() rather than failing matters:
-         * when open() throws, ExoPlayer retries from the previous load's read position instead
-         * of the new one, which would undo a seek. A cancelled load interrupts the wait.
-         */
         long openWhenAvailable(DataSpec dataSpec) throws IOException {
+            openSpec = dataSpec;
+            bytesRead = 0;
             while (true) {
                 try {
                     return target.open(dataSpec);
@@ -244,13 +274,29 @@ public final class StreamPlayback {
         }
 
         @Override
-        public void addTransferListener(TransferListener transferListener) {
-            target.addTransferListener(transferListener);
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            while (true) {
+                try {
+                    int read = target.read(buffer, offset, length);
+                    if (read > 0) bytesRead += read;
+                    return read;
+                } catch (DataPendingException e) {
+                    // Reached the writer's edge: continue at the same byte once it is there.
+                    DataSpec spec = openSpec;
+                    if (spec == null) throw e;
+                    target.close();
+                    if (Thread.interrupted()) throw new InterruptedIOException();
+                    long consumed = bytesRead;
+                    openWhenAvailable(spec.subrange(consumed));
+                    openSpec = spec;
+                    bytesRead = consumed;
+                }
+            }
         }
 
         @Override
-        public int read(byte[] buffer, int offset, int length) throws IOException {
-            return target.read(buffer, offset, length);
+        public void addTransferListener(TransferListener transferListener) {
+            target.addTransferListener(transferListener);
         }
 
         @Nullable
@@ -266,6 +312,7 @@ public final class StreamPlayback {
 
         @Override
         public void close() throws IOException {
+            openSpec = null;
             target.close();
         }
     }

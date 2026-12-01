@@ -16,11 +16,19 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NavigableSet;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** What the stream cache holds for one {@link Rendition} of a track. */
 @OptIn(markerClass = UnstableApi.class)
 public final class TrackStore {
+    /**
+     * Segments the server returned empty because they start at or after the real end of the
+     * track. The cache keeps no entry without data, so they are remembered here.
+     */
+    private static final Set<String> EMPTY_SEGMENTS = ConcurrentHashMap.newKeySet();
+
     private final Cache cache;
     private final Rendition rendition;
 
@@ -44,13 +52,25 @@ public final class TrackStore {
     }
 
     public boolean isComplete(String key) {
+        if (EMPTY_SEGMENTS.contains(key)) return true;
         long length = contentLength(key);
         return length > 0 && cache.isCached(key, 0, length);
     }
 
+    /** Whether {@code key} is a segment the server sent empty: reading it yields end of stream. */
+    static boolean isEmptySegment(String key) {
+        return EMPTY_SEGMENTS.contains(key);
+    }
+
+    /** Records that the segment at {@code start} ended without data. */
+    void markEmptySegment(int start) {
+        EMPTY_SEGMENTS.add(rendition.segmentKey(start));
+    }
+
     /** Whether the whole track is cached and can be exported. */
     public boolean isComplete() {
-        return isComplete(fullKey());
+        String key = fullKey();
+        return contentLength(key) > 0 && isComplete(key);
     }
 
     /** Bytes of the whole track that are cached. */
@@ -65,6 +85,10 @@ public final class TrackStore {
         for (String key : cache.getKeys()) {
             int start = rendition.segmentStart(key);
             if (start >= 0) segments.put(start, isComplete(key));
+        }
+        for (String key : EMPTY_SEGMENTS) {
+            int start = rendition.segmentStart(key);
+            if (start >= 0) segments.put(start, true);
         }
         return segments;
     }
@@ -92,13 +116,14 @@ public final class TrackStore {
     }
 
     public void removeSegment(int start) {
+        EMPTY_SEGMENTS.remove(rendition.segmentKey(start));
         removeQuietly(rendition.segmentKey(start));
     }
 
     /** Removes everything cached for this rendition. */
     public void removeAll() {
         if (rendition.isTimeAddressable()) {
-            for (int start : segments().keySet()) removeQuietly(rendition.segmentKey(start));
+            for (int start : segments().keySet()) removeSegment(start);
         } else {
             removeQuietly(rendition.cacheKey);
         }
@@ -138,6 +163,24 @@ public final class TrackStore {
             }
         }
         return merge(ranges);
+    }
+
+    /**
+     * File of the first cached span at the start of the track (or of the earliest segment), which
+     * holds its header and tags; null if nothing is cached there.
+     */
+    @androidx.annotation.Nullable
+    public File headFile() {
+        String key = fullKey();
+        if (rendition.isTimeAddressable()) {
+            TreeMap<Integer, Boolean> segments = segments();
+            if (segments.isEmpty()) return null;
+            key = rendition.segmentKey(segments.firstKey());
+        }
+        NavigableSet<CacheSpan> spans = cache.getCachedSpans(key);
+        if (spans.isEmpty()) return null;
+        CacheSpan first = spans.first();
+        return first.position == 0 && first.file != null && first.file.exists() ? first.file : null;
     }
 
     /** Copies the whole cached track to {@code target}. */

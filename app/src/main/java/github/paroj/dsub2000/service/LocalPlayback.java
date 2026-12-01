@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
+import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
@@ -20,7 +21,9 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 
-/** One native decoder/AudioTrack for cached tracks, growing files and radio. */
+import github.paroj.dsub2000.service.stream.StreamCache;
+
+/** One native decoder/AudioTrack for cached tracks, tracks streamed through the stream cache, and radio. */
 @OptIn(markerClass = UnstableApi.class)
 final class LocalPlayback {
     interface Listener {
@@ -38,7 +41,7 @@ final class LocalPlayback {
     private final int audioSessionId;
     private Source current;
     private volatile Source next;
-    private volatile Snapshot snapshot = new Snapshot(0, 0, false, 1f);
+    private volatile Snapshot snapshot = new Snapshot(0, 0, false, 1f, false);
     private volatile boolean released;
 
     LocalPlayback(Context context, Listener listener) {
@@ -49,7 +52,9 @@ final class LocalPlayback {
         files = new DefaultDataSource.Factory(context);
         audioSessionId = ((AudioManager) context.getSystemService(Context.AUDIO_SERVICE)).generateAudioSessionId();
         usbAudioOutput = new UsbAudioOutput(context);
-        player = new ExoPlayer.Builder(context, new UsbAudioRenderersFactory(context, usbAudioOutput)).build();
+        player = new ExoPlayer.Builder(context, new UsbAudioRenderersFactory(context, usbAudioOutput))
+                .setBandwidthMeter(StreamCache.get(context).bandwidthMeter)
+                .build();
         player.setAudioSessionId(audioSessionId);
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false);
@@ -78,7 +83,8 @@ final class LocalPlayback {
         });
     }
 
-    void prepare(DownloadFile file, String uri, int position, boolean playing, float gain, float speed) {
+    /** @param uri a file path or radio URL; null streams the track through the stream cache */
+    void prepare(DownloadFile file, @Nullable String uri, int position, boolean playing, float gain, float speed) {
         Source source = source(file, uri, gain);
         execute(() -> {
             current = source;
@@ -93,7 +99,7 @@ final class LocalPlayback {
         });
     }
 
-    void setNext(DownloadFile expectedCurrent, DownloadFile file, String uri, float gain) {
+    void setNext(DownloadFile expectedCurrent, DownloadFile file, @Nullable String uri, float gain) {
         Source source = source(file, uri, gain);
         execute(() -> {
             if (current == null || current.file != expectedCurrent) return;
@@ -126,7 +132,7 @@ final class LocalPlayback {
     void seekTo(int position) {
         // Publish the target now so a read right after the call sees it.
         Snapshot old = snapshot;
-        snapshot = new Snapshot(position, old.duration, old.playing, old.speed);
+        snapshot = new Snapshot(position, old.duration, old.playing, old.speed, old.seekable);
         execute(() -> { player.seekTo(position); updateSnapshot(); });
     }
     void setSpeed(float speed) { execute(() -> {
@@ -138,6 +144,7 @@ final class LocalPlayback {
     String getUsbAudioStatus() { return usbAudioOutput.getStatus(); }
     int getDuration() { return snapshot.duration; }
     int getCurrentPosition() { return snapshot.position(); }
+    boolean isSeekable() { return snapshot.seekable; }
     boolean isQueued(DownloadFile file) {
         Source queued = next;
         return queued != null && queued.file == file;
@@ -165,10 +172,14 @@ final class LocalPlayback {
         handler.post(() -> { if (!released) action.run(); });
     }
 
-    private Source source(DownloadFile file, String uri, float gain) {
-        MediaItem item = SessionPlayer.mediaItem(file.getSong()).buildUpon()
+    private Source source(DownloadFile file, @Nullable String uri, float gain) {
+        MediaItem.Builder builder = SessionPlayer.mediaItem(file.getSong()).buildUpon().setTag(file);
+        if (uri == null) {
+            return new Source(file, gain, file.createStreamSource(builder.build()));
+        }
+        MediaItem item = builder
                 .setUri(uri.startsWith("/") ? Uri.fromFile(new java.io.File(uri)) : Uri.parse(uri))
-                .setTag(file).build();
+                .build();
         return new Source(file, gain, new ProgressiveMediaSource.Factory(file.isStream() ? radio : files)
                 .createMediaSource(item));
     }
@@ -177,7 +188,7 @@ final class LocalPlayback {
         long duration = player.getDuration();
         snapshot = new Snapshot((int) Math.min(Integer.MAX_VALUE, Math.max(0, player.getCurrentPosition())),
                 duration == C.TIME_UNSET ? 0 : (int) Math.min(Integer.MAX_VALUE, duration),
-                player.isPlaying(), player.getPlaybackParameters().speed);
+                player.isPlaying(), player.getPlaybackParameters().speed, player.isCurrentMediaItemSeekable());
     }
 
     private static final class Source {
@@ -196,12 +207,14 @@ final class LocalPlayback {
         final int duration;
         final boolean playing;
         final float speed;
+        final boolean seekable;
         final long capturedAt = SystemClock.elapsedRealtime();
-        Snapshot(int position, int duration, boolean playing, float speed) {
+        Snapshot(int position, int duration, boolean playing, float speed, boolean seekable) {
             this.position = position;
             this.duration = duration;
             this.playing = playing;
             this.speed = speed;
+            this.seekable = seekable;
         }
         int position() {
             long value = position + (playing ? (long) ((SystemClock.elapsedRealtime() - capturedAt) * speed) : 0);

@@ -92,6 +92,11 @@ import java.io.*;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import github.paroj.dsub2000.service.stream.Rendition;
+
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
@@ -1173,6 +1178,133 @@ public class RESTMusicService implements MusicService {
 		return connection;
     }
 
+	/** Codecs the player decodes, as named by the OpenSubsonic transcoding extension. */
+	private static final String[] DIRECT_PLAY_CODECS = {"mp3", "flac", "opus", "vorbis", "aac", "pcm"};
+	private static final String[] DIRECT_PLAY_CONTAINERS = {"mp3", "flac", "ogg", "opus", "oga", "m4a", "mp4", "aac", "wav"};
+
+	@Override
+	public Rendition getRendition(Context context, MusicDirectory.Entry song, int maxBitrate) throws Exception {
+		int instance = getInstance(context);
+		String keyBase = "s" + instance + "/" + song.getId();
+		Set<String> extensions = getOpenSubsonicExtensions(context, null);
+		if (extensions.contains("transcoding")) {
+			return decideRendition(context, song, maxBitrate, keyBase);
+		}
+		// Servers without the transcoding extension: plain stream calls. The original file is
+		// byte addressable; a transcode can only be restarted at a time offset.
+		List<String> names = new ArrayList<>(Arrays.asList("id", "maxBitRate"));
+		List<Object> values = new ArrayList<>(Arrays.<Object>asList(song.getId(), maxBitrate));
+		String transcoded = song.getTranscodedSuffix();
+		boolean converts = transcoded != null && !transcoded.equalsIgnoreCase(song.getSuffix());
+		Integer sourceRate = song.getBitRate();
+		boolean original = !converts && (maxBitrate == 0 || (sourceRate != null && sourceRate <= maxBitrate));
+		if (original) {
+			return new Rendition(Rendition.Kind.BYTES, keyBase + "/orig", "stream", names, values, null, null,
+					sourceRate == null ? 0 : sourceRate);
+		}
+		String container = converts ? transcoded : song.getSuffix();
+		int rate = maxBitrate > 0 ? maxBitrate : 0;
+		return new Rendition(Rendition.Kind.TIME, keyBase + "/" + container + rate, "stream", names, values,
+				"timeOffset", container, rate);
+	}
+
+	private Rendition decideRendition(Context context, MusicDirectory.Entry song, int maxBitrate, String keyBase) throws Exception {
+		JSONObject info = new JSONObject();
+		info.put("name", Constants.REST_CLIENT_ID);
+		info.put("platform", "Android");
+		info.put("maxAudioBitrate", maxBitrate * 1000);
+		// Opus gains nothing above 320 kbps; without a cap the server's default rate applies.
+		info.put("maxTranscodingAudioBitrate", Math.min(maxBitrate, 320) * 1000);
+		JSONObject direct = new JSONObject();
+		direct.put("containers", new JSONArray(Arrays.asList(DIRECT_PLAY_CONTAINERS)));
+		direct.put("audioCodecs", new JSONArray(Arrays.asList(DIRECT_PLAY_CODECS)));
+		direct.put("protocols", new JSONArray(Collections.singletonList("http")));
+		direct.put("maxAudioChannels", 8);
+		info.put("directPlayProfiles", new JSONArray().put(direct));
+		// The time-segmented player path parses Ogg; Opus is also the best codec per bit.
+		JSONObject transcode = new JSONObject();
+		transcode.put("container", "ogg");
+		transcode.put("audioCodec", "opus");
+		transcode.put("protocol", "http");
+		transcode.put("maxAudioChannels", 2);
+		info.put("transcodingProfiles", new JSONArray().put(transcode));
+		info.put("codecProfiles", new JSONArray());
+
+		String mediaType = song instanceof PodcastEpisode ? "podcast" : "song";
+		String url = getRestUrl(context, "getTranscodeDecision") + "&f=json";
+		List<String> names = Arrays.asList("mediaId", "mediaType");
+		List<Object> values = Arrays.<Object>asList(song.getId(), mediaType);
+		HttpURLConnection connection = postJson(context, url, names, values, info.toString());
+		JSONObject response;
+		try (InputStream in = getInputStreamFromConnection(connection)) {
+			response = new JSONObject(readString(in)).getJSONObject("subsonic-response");
+		} finally {
+			connection.disconnect();
+		}
+		if (!"ok".equals(response.optString("status"))) {
+			JSONObject error = response.optJSONObject("error");
+			throw new IOException("Transcode decision failed: " + (error == null ? response : error.optString("message")));
+		}
+		JSONObject decision = response.getJSONObject("transcodeDecision");
+		String params = decision.getString("transcodeParams");
+		List<String> streamNames = new ArrayList<>(Arrays.asList("mediaId", "mediaType", "transcodeParams"));
+		List<Object> streamValues = new ArrayList<>(Arrays.<Object>asList(song.getId(), mediaType, params));
+		if (decision.optBoolean("canDirectPlay")) {
+			JSONObject source = decision.optJSONObject("sourceStream");
+			int rate = source == null ? 0 : source.optInt("audioBitrate") / 1000;
+			return new Rendition(Rendition.Kind.BYTES, keyBase + "/orig", "getTranscodeStream", streamNames,
+					streamValues, null, null, rate);
+		}
+		if (!decision.optBoolean("canTranscode")) {
+			throw new IOException("Server can't stream " + song.getId() + ": " + decision.optString("errorReason"));
+		}
+		JSONObject target = decision.getJSONObject("transcodeStream");
+		String container = target.optString("container", "ogg");
+		String codec = target.optString("codec", container);
+		int rate = target.optInt("audioBitrate") / 1000;
+		return new Rendition(Rendition.Kind.TIME, keyBase + "/" + codec + rate, "getTranscodeStream", streamNames,
+				streamValues, "offset", container, rate);
+	}
+
+	@Override
+	public HttpURLConnection openStream(Context context, Rendition rendition, long bytePosition, int startSeconds) throws Exception {
+		String url = getRestUrl(context, rendition.method);
+		List<String> names = new ArrayList<>(rendition.parameterNames);
+		List<Object> values = new ArrayList<>(rendition.parameterValues);
+		Map<String, String> headers = new HashMap<>();
+		if (rendition.isTimeAddressable()) {
+			if (startSeconds > 0 && rendition.offsetParameter != null) {
+				names.add(rendition.offsetParameter);
+				values.add(startSeconds);
+			}
+		} else if (bytePosition > 0) {
+			headers.put("Range", "bytes=" + bytePosition + "-");
+		}
+		return getConnection(context, url, names, values, headers, SOCKET_READ_TIMEOUT_DOWNLOAD);
+	}
+
+	private HttpURLConnection postJson(Context context, String url, List<String> names, List<Object> values, String json) throws Exception {
+		SharedPreferences prefs = Util.getPreferences(context);
+		int networkTimeout = Integer.parseInt(prefs.getString(Constants.PREFERENCES_KEY_NETWORK_TIMEOUT, SOCKET_READ_TIMEOUT_DEFAULT + ""));
+		StringBuilder builder = new StringBuilder(url);
+		for (int i = 0; i < names.size(); i++) {
+			builder.append("&").append(names.get(i)).append("=")
+					.append(URLEncoder.encode(String.valueOf(values.get(i)), "UTF-8"));
+		}
+		Map<String, String> headers = new HashMap<>();
+		headers.put("Content-Type", "application/json");
+		return getConnectionDirect(context, rewriteUrlWithRedirect(context, builder.toString()), headers, networkTimeout,
+				json.getBytes(Constants.UTF_8));
+	}
+
+	private static String readString(InputStream in) throws IOException {
+		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+		byte[] buffer = new byte[4096];
+		int n;
+		while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+		return out.toString(Constants.UTF_8);
+	}
+
 	@Override
 	public String getMusicUrl(Context context, MusicDirectory.Entry song, int maxBitrate) throws Exception {
 		StringBuilder builder = new StringBuilder(getRestUrl(context, "stream"));
@@ -2179,6 +2311,10 @@ public class RESTMusicService implements MusicService {
 	}
 
 	private HttpURLConnection getConnectionDirect(Context context, String url, Map<String, String> headers, int minNetworkTimeout) throws Exception {
+		return getConnectionDirect(context, url, headers, minNetworkTimeout, null);
+	}
+
+	private HttpURLConnection getConnectionDirect(Context context, String url, Map<String, String> headers, int minNetworkTimeout, byte[] body) throws Exception {
 		if(!hasInstalledGoogleSSL) {
 			try {
 				GoogleCompat.installProvider(context);
@@ -2236,6 +2372,15 @@ public class RESTMusicService implements MusicService {
 			connection.setRequestProperty("Authorization", "Basic " + encoded);
 		}
 
+		if (body != null) {
+			connection.setRequestMethod("POST");
+			connection.setDoOutput(true);
+			connection.setFixedLengthStreamingMode(body.length);
+			try (OutputStream out = connection.getOutputStream()) {
+				out.write(body);
+			}
+		}
+
 		// Force the connection to initiate
 		if(connection.getResponseCode() >= 500) {
 			throw new IOException("Error code: " + connection.getResponseCode());
@@ -2244,7 +2389,7 @@ public class RESTMusicService implements MusicService {
 			String rewrittenUrl = rewriteUrlWithRedirect(context, url);
 			if(!rewrittenUrl.equals(url)) {
 				connection.disconnect();
-				return getConnectionDirect(context, rewrittenUrl, headers, minNetworkTimeout);
+				return getConnectionDirect(context, rewrittenUrl, headers, minNetworkTimeout, body);
 			}
 		}
 

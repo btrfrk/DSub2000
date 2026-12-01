@@ -39,6 +39,7 @@ public final class StreamDataSource extends BaseDataSource {
     private long bytesRemaining;
     private volatile long position = C.POSITION_UNSET;
     private volatile boolean canceled;
+    private volatile long transferred;
 
     public StreamDataSource(Rendition rendition, StreamConnector connector) {
         super(/* isNetwork= */ true);
@@ -76,7 +77,9 @@ public final class StreamDataSource extends BaseDataSource {
                 throw new IOException("Server sent " + type + " instead of audio for " + rendition);
             }
         }
-        long length = connection.getHeaderFieldLong("Content-Length", C.LENGTH_UNSET);
+        // A transcode's length, if a server sends one at all, is an estimate.
+        long length = rendition.isTimeAddressable() ? C.LENGTH_UNSET
+                : connection.getHeaderFieldLong("Content-Length", C.LENGTH_UNSET);
         InputStream in = connection.getInputStream();
         if (code == HttpURLConnection.HTTP_OK && dataSpec.position > 0) {
             // The server ignored the Range header; skip to the requested byte.
@@ -110,6 +113,7 @@ public final class StreamDataSource extends BaseDataSource {
         }
         if (bytesRemaining != C.LENGTH_UNSET) bytesRemaining -= read;
         position += read;
+        transferred += read;
         bytesTransferred(read);
         return read;
     }
@@ -143,6 +147,11 @@ public final class StreamDataSource extends BaseDataSource {
         canceled = true;
         HttpURLConnection current = connection;
         if (current != null) current.disconnect();
+    }
+
+    /** Bytes received so far. */
+    public long getBytesTransferred() {
+        return transferred;
     }
 
     /** Next byte this source will deliver, or {@link C#POSITION_UNSET} when closed. */

@@ -43,8 +43,10 @@ public final class TrackWriter {
     @Nullable private volatile CacheWriter cacheWriter;
     private volatile boolean canceled;
     private volatile boolean finished;
+    private final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
     private volatile String passKey;
     private volatile long passStart;
+    private volatile long transferred;
 
     /**
      * @param start byte to start a byte stream at, or the start second of the segment to write
@@ -81,7 +83,16 @@ public final class TrackWriter {
             }
         } finally {
             finished = true;
+            done.countDown();
         }
+    }
+
+    /**
+     * Waits until a canceled writer has released the cache, so the next writer of the same
+     * track neither blocks on its locks nor has its data removed by the old writer's cleanup.
+     */
+    public boolean awaitFinished(long timeoutMs) throws InterruptedException {
+        return done.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     private void writeBytes() throws IOException, InterruptedException {
@@ -100,6 +111,10 @@ public final class TrackWriter {
         boolean complete = false;
         try {
             write(key, 0, C.LENGTH_UNSET);
+            if (streamCache.cache.getCachedBytes(key, 0, Long.MAX_VALUE) == 0) {
+                // The server had nothing from here: the segment starts past the real end.
+                store.markEmptySegment(startSeconds);
+            }
             complete = store.isComplete(key);
         } finally {
             if (!complete) store.removeSegment(startSeconds);
@@ -130,11 +145,21 @@ public final class TrackWriter {
             if (canceled) throw new InterruptedException("Canceled");
             writer.cache();
         } catch (IOException e) {
-            if (canceled || e instanceof InterruptedIOException) throw new InterruptedException("Canceled");
+            // A read timeout is an InterruptedIOException too; only a cancel is a cancel.
+            if (canceled || (e instanceof InterruptedIOException && Thread.currentThread().isInterrupted())) {
+                throw new InterruptedException("Canceled");
+            }
             throw e;
         } finally {
             cacheWriter = null;
+            transferred += source.getBytesTransferred();
         }
+    }
+
+    /** Bytes downloaded by this writer, including the current request. */
+    public long transferredBytes() {
+        StreamDataSource source = upstream;
+        return transferred + (source == null || finished ? 0 : source.getBytesTransferred());
     }
 
     /** Stops the download as soon as possible; {@link #run()} then throws. */

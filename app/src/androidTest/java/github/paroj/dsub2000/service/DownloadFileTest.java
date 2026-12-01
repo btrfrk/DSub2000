@@ -75,6 +75,8 @@ public class DownloadFileTest {
 		Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
 		MusicDirectory.Entry track = song("resume-" + System.nanoTime());
 		track.setDuration(7200);
+		// Only videos are downloaded as a whole file; audio goes through the stream cache.
+		track.setVideo(true);
 		track.setBitRate(320);
 		DownloadFile file = new DownloadFile(context, track, false);
 		assertTrue(file.getPartialFile().getParentFile().mkdirs());

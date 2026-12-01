@@ -25,7 +25,6 @@ import org.junit.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -34,10 +33,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.atomic.AtomicBoolean;
 
-import github.paroj.serverproxy.BufferFile;
-import github.paroj.serverproxy.BufferProxy;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -50,7 +46,6 @@ public class Media3PlaybackTest {
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final List<File> files = new ArrayList<>();
     private ExoPlayer player;
-    private BufferProxy proxy;
 
     @After
     public void tearDown() {
@@ -59,9 +54,6 @@ public class Media3PlaybackTest {
                 player.release();
             }
         });
-        if (proxy != null) {
-            proxy.close();
-        }
         for (File file : files) {
             assertTrue("Delete generated audio fixture", file.delete());
         }
@@ -84,53 +76,6 @@ public class Media3PlaybackTest {
             assertEquals(1000, player.getDuration());
             assertEquals(Player.STATE_ENDED, player.getPlaybackState());
         });
-    }
-
-    @Test
-    public void growingWavePlaysToEndThroughExistingProxy() throws Exception {
-        byte[] audio = pcm(0, SAMPLE_RATE * 6);
-        File file = wave(audio);
-        try (RandomAccessFile partial = new RandomAccessFile(file, "rw")) {
-            partial.setLength(44 + audio.length / 2);
-        }
-        AtomicBoolean complete = new AtomicBoolean();
-        proxy = new BufferProxy(context);
-        proxy.setBufferFile(new BufferFile() {
-            @Override public File getFile() { return file; }
-            @Override public Long getContentLength() { return null; }
-            @Override public long getEstimatedSize() { return 44 + audio.length; }
-            @Override public boolean isWorkDone() { return complete.get(); }
-            @Override public void onStart() { }
-            @Override public void onStop() { }
-            @Override public void onResume() { }
-        });
-        proxy.start();
-        CountDownLatch ready = new CountDownLatch(1);
-        CountDownLatch ended = new CountDownLatch(1);
-        AtomicReference<PlaybackException> error = new AtomicReference<>();
-        onMain(() -> {
-            player = new ExoPlayer.Builder(context).build();
-            observeEnd(ended, error);
-            player.addListener(new Player.Listener() {
-                @Override
-                public void onPlaybackStateChanged(int state) {
-                    if (state == Player.STATE_READY) {
-                        ready.countDown();
-                    }
-                }
-            });
-            player.setMediaItem(MediaItem.fromUri(proxy.getPrivateAddress(file.getPath())));
-            player.prepare();
-            player.play();
-        });
-        assertTrue("Playback starts before the download completes", ready.await(10, TimeUnit.SECONDS));
-        assertEquals("Partial EOF must not finish playback", 1, ended.getCount());
-        try (FileOutputStream output = new FileOutputStream(file, true)) {
-            output.write(audio, audio.length / 2, audio.length / 2);
-        }
-        complete.set(true);
-        awaitEnd(ended, error);
-        onMain(() -> assertEquals(6000, player.getDuration()));
     }
 
     @Test

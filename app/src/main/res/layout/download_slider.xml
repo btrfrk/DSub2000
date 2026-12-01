@@ -19,7 +19,7 @@
 			android:textColor="?android:textColorPrimary"
 			android:paddingBottom="4dip"/>
 
-    <com.google.android.material.slider.Slider
+    <github.paroj.dsub2000.view.AvailabilitySlider
             android:id="@+id/download_progress_bar"
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"

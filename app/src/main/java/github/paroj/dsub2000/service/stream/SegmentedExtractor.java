@@ -45,6 +45,7 @@ public final class SegmentedExtractor implements Extractor {
     @Nullable private Extractor inner;
     private volatile long offsetUs;
     private boolean tracksEnded;
+    private boolean segmentHasData;
 
     public SegmentedExtractor(Supplier<Extractor> innerFactory, long durationUs, SegmentLocator locator) {
         this.innerFactory = innerFactory;
@@ -80,7 +81,17 @@ public final class SegmentedExtractor implements Extractor {
     public int read(ExtractorInput input, PositionHolder seekPosition) throws IOException {
         Extractor current = inner;
         if (current == null) throw new IllegalStateException("Not initialized");
-        return current.read(input, seekPosition);
+        // The segment's extractor sees positions from its own start, as in a standalone stream.
+        long base = position(segmentStart(input.getPosition()), 0);
+        if (!segmentHasData) {
+            // A segment starting past the real end is empty: that is the end of the track.
+            if (!input.advancePeekPosition(1, /* allowEndOfInput= */ true)) return RESULT_END_OF_INPUT;
+            input.resetPeekPosition();
+            segmentHasData = true;
+        }
+        int result = current.read(new SegmentInput(input, base), seekPosition);
+        if (result == RESULT_SEEK) seekPosition.position += base;
+        return result;
     }
 
     @Override
@@ -100,6 +111,70 @@ public final class SegmentedExtractor implements Extractor {
         Extractor extractor = innerFactory.get();
         extractor.init(new SegmentOutput());
         inner = extractor;
+        segmentHasData = false;
+    }
+
+    /** An input whose positions count from the start of the current segment. */
+    private static final class SegmentInput implements ExtractorInput {
+        private final ExtractorInput input;
+        private final long base;
+
+        SegmentInput(ExtractorInput input, long base) {
+            this.input = input;
+            this.base = base;
+        }
+
+        @Override public int read(byte[] buffer, int offset, int length) throws IOException {
+            return input.read(buffer, offset, length);
+        }
+        @Override public boolean readFully(byte[] target, int offset, int length, boolean allowEndOfInput)
+                throws IOException {
+            return input.readFully(target, offset, length, allowEndOfInput);
+        }
+        @Override public void readFully(byte[] target, int offset, int length) throws IOException {
+            input.readFully(target, offset, length);
+        }
+        @Override public int skip(int length) throws IOException {
+            return input.skip(length);
+        }
+        @Override public boolean skipFully(int length, boolean allowEndOfInput) throws IOException {
+            return input.skipFully(length, allowEndOfInput);
+        }
+        @Override public void skipFully(int length) throws IOException {
+            input.skipFully(length);
+        }
+        @Override public int peek(byte[] target, int offset, int length) throws IOException {
+            return input.peek(target, offset, length);
+        }
+        @Override public boolean peekFully(byte[] target, int offset, int length, boolean allowEndOfInput)
+                throws IOException {
+            return input.peekFully(target, offset, length, allowEndOfInput);
+        }
+        @Override public void peekFully(byte[] target, int offset, int length) throws IOException {
+            input.peekFully(target, offset, length);
+        }
+        @Override public boolean advancePeekPosition(int length, boolean allowEndOfInput) throws IOException {
+            return input.advancePeekPosition(length, allowEndOfInput);
+        }
+        @Override public void advancePeekPosition(int length) throws IOException {
+            input.advancePeekPosition(length);
+        }
+        @Override public void resetPeekPosition() {
+            input.resetPeekPosition();
+        }
+        @Override public long getPeekPosition() {
+            return input.getPeekPosition() - base;
+        }
+        @Override public long getPosition() {
+            return input.getPosition() - base;
+        }
+        @Override public long getLength() {
+            // Segments have no known length; this also keeps extractors from binary-search seeking.
+            return C.LENGTH_UNSET;
+        }
+        @Override public <E extends Throwable> void setRetryPosition(long position, E e) throws E {
+            input.setRetryPosition(position + base, e);
+        }
     }
 
     private final class SegmentSeekMap implements SeekMap {
