@@ -121,10 +121,10 @@ public final class SessionPlayer extends SimpleBasePlayer implements DownloadSer
                     && route.getVolumeHandling() == MediaRouter.RouteInfo.PLAYBACK_VOLUME_VARIABLE;
         }
 
-        // isWorkDone() stats files; keep it off the service lock as well.
+        // Read off the service lock: the local player publishes seekability in a snapshot.
         boolean seekable = remoteEnabled
                 ? service.getRemoteController() != null && service.getRemoteController().isSeekable()
-                : current != null && current.isWorkDone() && state != PlayerState.PREPARING;
+                : current != null && state != PlayerState.PREPARING && service.isLocalPlayerSeekable();
 
         // SimpleBasePlayer requires a unique UID per playlist entry. The queue
         // should never contain the same DownloadFile twice, but stay defensive:

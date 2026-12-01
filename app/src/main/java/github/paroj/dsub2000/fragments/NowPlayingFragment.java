@@ -60,6 +60,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import com.google.android.material.slider.Slider;
+import github.paroj.dsub2000.view.AvailabilitySlider;
 import android.widget.TextView;
 import android.widget.ViewFlipper;
 import com.shehabic.droppy.DroppyClickCallbackInterface;
@@ -118,7 +119,7 @@ public class NowPlayingFragment extends SubsonicFragment implements OnGestureLis
 	private TextView positionTextView;
 	private TextView durationTextView;
 	private TextView statusTextView;
-	private Slider progressBar;
+	private AvailabilitySlider progressBar;
 	private AutoRepeatButton previousButton;
 	private AutoRepeatButton nextButton;
 	private AutoRepeatButton rewindButton;
@@ -242,7 +243,7 @@ public class NowPlayingFragment extends SubsonicFragment implements OnGestureLis
 		positionTextView = (TextView)rootView.findViewById(R.id.download_position);
 		durationTextView = (TextView)rootView.findViewById(R.id.download_duration);
 		statusTextView = (TextView)rootView.findViewById(R.id.download_status);
-		progressBar = (Slider)rootView.findViewById(R.id.download_progress_bar);
+		progressBar = (AvailabilitySlider)rootView.findViewById(R.id.download_progress_bar);
 		previousButton = (AutoRepeatButton)rootView.findViewById(R.id.download_previous);
 		nextButton = (AutoRepeatButton)rootView.findViewById(R.id.download_next);
 		rewindButton = (AutoRepeatButton) rootView.findViewById(R.id.download_rewind);
@@ -1432,6 +1433,10 @@ public class NowPlayingFragment extends SubsonicFragment implements OnGestureLis
 				Sliders.setProgress(progressBar, millisPlayed);
 			}
 			progressBar.setEnabled(isSeekable);
+			DownloadService service = getDownloadService();
+			if (service != null) {
+				progressBar.setAvailableRanges(service.getAvailableRanges(), millisTotal);
+			}
 		} else {
 			positionTextView.setText("0:00");
 			durationTextView.setText("-:--");
@@ -1458,7 +1463,7 @@ public class NowPlayingFragment extends SubsonicFragment implements OnGestureLis
 					if(Util.isWifiRequiredForDownload(context) || Util.isLocalNetworkRequiredForDownload(context)) {
 						statusTextView.setText(context.getResources().getString(R.string.download_playerstate_mobile_disabled));
 					} else {
-						long bytes = currentPlaying.getPartialFile().length();
+						long bytes = currentPlaying.getCurrentSize();
 						statusTextView.setText(context.getResources().getString(R.string.download_playerstate_downloading, Util.formatLocalizedBytes(bytes, context)));
 					}
 				}

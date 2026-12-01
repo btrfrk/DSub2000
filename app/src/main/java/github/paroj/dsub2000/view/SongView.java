@@ -65,8 +65,9 @@ public class SongView extends UpdateView2<MusicDirectory.Entry, Boolean> {
 	private int moreImage = 0;
 	private boolean isWorkDone = false;
 	private boolean isSaved = false;
-	private File partialFile;
-	private boolean partialFileExists = false;
+	private boolean downloading;
+	private long currentSize;
+	private long estimatedSize;
 	private boolean loaded = false;
 	private boolean isBookmarked = false;
 	private boolean isBookmarkedShown = false;
@@ -230,8 +231,11 @@ public class SongView extends UpdateView2<MusicDirectory.Entry, Boolean> {
 
 		isWorkDone = downloadFile.isWorkDone();
 		isSaved = downloadFile.isSaved();
-		partialFile = downloadFile.getPartialFile();
-		partialFileExists = partialFile.exists();
+		downloading = downloadFile.isDownloading() && !downloadFile.isDownloadCancelled();
+		if (downloading) {
+			currentSize = downloadFile.getCurrentSize();
+			estimatedSize = downloadFile.getEstimatedSize();
+		}
 		isStarred = item.isStarred();
 		isBookmarked = item.getBookmark() != null;
 		isRated = item.getRating();
@@ -282,8 +286,8 @@ public class SongView extends UpdateView2<MusicDirectory.Entry, Boolean> {
 			this.moreImage = R.drawable.download_none;
 		}
 
-		if (downloadFile.isDownloading() && !downloadFile.isDownloadCancelled() && partialFileExists) {
-			double percentage = (partialFile.length() * 100.0) / downloadFile.getEstimatedSize();
+		if (downloading && estimatedSize > 0) {
+			double percentage = (currentSize * 100.0) / estimatedSize;
 			percentage = Math.min(percentage, 100);
 			statusTextView.setText((int)percentage + " %");
 			if(!rightImage) {
