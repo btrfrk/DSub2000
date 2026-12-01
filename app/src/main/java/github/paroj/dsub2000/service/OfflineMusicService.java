@@ -22,6 +22,8 @@ import java.io.File;
 import java.io.Reader;
 import java.io.FileReader;
 import java.net.HttpURLConnection;
+
+import github.paroj.dsub2000.service.stream.Rendition;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -231,6 +233,16 @@ public class OfflineMusicService implements MusicService {
 
 	@Override
 	public String getMusicUrl(Context context, Entry song, int maxBitrate) throws Exception {
+		throw new OfflineException(ERRORMSG);
+	}
+
+	@Override
+	public Rendition getRendition(Context context, Entry song, int maxBitrate) throws Exception {
+		throw new OfflineException(ERRORMSG);
+	}
+
+	@Override
+	public HttpURLConnection openStream(Context context, Rendition rendition, long bytePosition, int startSeconds) throws Exception {
 		throw new OfflineException(ERRORMSG);
 	}
 

@@ -21,6 +21,8 @@ package github.paroj.dsub2000.service;
 import java.io.File;
 import java.io.IOException;
 import java.net.HttpURLConnection;
+
+import github.paroj.dsub2000.service.stream.Rendition;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
@@ -778,6 +780,16 @@ public class CachedMusicService implements MusicService {
 	@Override
 	public String getMusicUrl(Context context, Entry song, int maxBitrate) throws Exception {
 		return musicService.getMusicUrl(context, song, maxBitrate);
+	}
+
+	@Override
+	public Rendition getRendition(Context context, Entry song, int maxBitrate) throws Exception {
+		return musicService.getRendition(context, song, maxBitrate);
+	}
+
+	@Override
+	public HttpURLConnection openStream(Context context, Rendition rendition, long bytePosition, int startSeconds) throws Exception {
+		return musicService.openStream(context, rendition, bytePosition, startSeconds);
 	}
 
 	@Override

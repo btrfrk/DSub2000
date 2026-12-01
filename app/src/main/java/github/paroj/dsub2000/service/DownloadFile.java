@@ -27,9 +27,21 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 
 import android.content.Context;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.PowerManager;
 import android.util.Log;
+
+import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.source.MediaSource;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import github.paroj.dsub2000.domain.InternetRadioStation;
 import github.paroj.dsub2000.domain.MusicDirectory;
@@ -39,11 +51,20 @@ import github.paroj.dsub2000.util.FileUtil;
 import github.paroj.dsub2000.util.SongDBHandler;
 import github.paroj.dsub2000.util.Util;
 import github.paroj.dsub2000.util.CacheCleaner;
-import github.paroj.serverproxy.BufferFile;
+import github.paroj.dsub2000.service.stream.Rendition;
+import github.paroj.dsub2000.service.stream.StreamCache;
+import github.paroj.dsub2000.service.stream.StreamConnector;
+import github.paroj.dsub2000.service.stream.StreamPlayback;
+import github.paroj.dsub2000.service.stream.TrackStore;
+import github.paroj.dsub2000.service.stream.TrackWriter;
 
-public class DownloadFile implements BufferFile {
+@OptIn(markerClass = UnstableApi.class)
+public class DownloadFile {
     private static final String TAG = DownloadFile.class.getSimpleName();
     private static final int MAX_FAILURES = 5;
+    /** Stream downloads that failed in a row without receiving data; then playback gives up. */
+    private static final int MAX_STREAM_FAILURES = 5;
+    private volatile int streamFailures;
     private final Context context;
     private final MusicDirectory.Entry song;
     private final File partialFile;
@@ -61,8 +82,17 @@ public class DownloadFile implements BufferFile {
     private int bitRate = UNKNOWN_BITRATE;
 	private boolean isPlaying = false;
 	private boolean saveWhenDone = false;
-	private boolean completeWhenDone = false;
 	private Long contentLength = null;
+	/** How this track is streamed; resolved on first use, see {@link #resolveRendition}. */
+	@Nullable private volatile Rendition rendition;
+	@Nullable private volatile TrackWriter writer;
+	/** Where the next download starts: a byte, or the start second of a time segment. */
+	private volatile long downloadStart = 0;
+	/**
+	 * A transcode segment that started after 0 was finished: it can't become a complete file,
+	 * so the track needs no further download until the player asks for more.
+	 */
+	private volatile boolean segmentDone = false;
 	private long currentSpeed = 0;
 	private boolean rateLimit = false;
 
@@ -125,32 +155,33 @@ public class DownloadFile implements BufferFile {
 		return contentLength;
 	}
 
+	/** Bytes of the track available locally: the complete file, or what the stream cache holds. */
 	public long getCurrentSize() {
-		if(partialFile.exists()) {
-			return partialFile.length();
-		} else {
-			File file = getCompleteFile();
-			if(file.exists()) {
-				return file.length();
-			} else {
-				return 0L;
-			}
+		File file = getCompleteFile();
+		if(file.exists()) {
+			return file.length();
 		}
+		Rendition current = rendition;
+		return current == null ? 0L : new TrackStore(StreamCache.get(context).cache, current).cachedBytes();
 	}
 
-	@Override
 	public long getEstimatedSize() {
 		if(contentLength != null) {
 			return contentLength;
 		}
 
 		File file = getCompleteFile();
+		Rendition current = rendition;
 		if(file.exists()) {
 			return file.length();
+		} else if(current != null && new TrackStore(StreamCache.get(context).cache, current).contentLength(
+				new TrackStore(StreamCache.get(context).cache, current).fullKey()) > 0) {
+			TrackStore store = new TrackStore(StreamCache.get(context).cache, current);
+			return store.contentLength(store.fullKey());
 		} else if(song.getDuration() == null) {
 			return 0;
 		} else {
-			int br = (getBitRate() * 1000) / 8;
+			int br = ((current != null && current.bitRateKbps > 0 ? current.bitRateKbps : getBitRate()) * 1000) / 8;
 			int duration = song.getDuration();
 			return br * duration;
 		}
@@ -171,6 +202,9 @@ public class DownloadFile implements BufferFile {
      *                            and sync downloads do not need a high-performance lock.
      */
     public synchronized void download(boolean highPerformanceWifi) {
+		if (downloadTask != null && downloadTask.isRunning() && !downloadTask.isCancelled()) {
+			return;
+		}
     	rateLimit = false;
         failedDownload = false;
         downloadTask = new DownloadTask(context, highPerformanceWifi);
@@ -201,9 +235,115 @@ public class DownloadFile implements BufferFile {
         if (downloadTask != null) {
             downloadTask.cancel();
         }
+		TrackWriter current = writer;
+		if (current != null) {
+			current.cancel();
+		}
     }
 
-	@Override
+	/** Restarts the download at {@code start} (a byte, or a segment's start second). */
+	public synchronized void restartDownloadAt(long start, boolean highPerformanceWifi) {
+		downloadStart = start;
+		segmentDone = false;
+		failedDownload = false;
+		cancelDownload();
+		downloadTask = null;
+		download(highPerformanceWifi);
+	}
+
+	/** Whether the download thread should work on this track. */
+	public boolean needsDownload() {
+		return !isWorkDone() && !segmentDone;
+	}
+
+	/** How the track is streamed, once known. */
+	@Nullable
+	public Rendition getRendition() {
+		return rendition;
+	}
+
+	/**
+	 * Asks the server how to stream this track (original or transcode, at what bit rate),
+	 * once per track. Makes a network request; call off the main thread.
+	 */
+	public Rendition resolveRendition(MusicService musicService) throws Exception {
+		Rendition current = rendition;
+		if (current != null) return current;
+		synchronized (renditionLock) {
+			if (rendition == null) {
+				rendition = musicService.getRendition(context, song, StreamQuality.maxBitrate(context, song));
+				Log.i(TAG, "Streaming " + song.getTitle() + " as " + rendition);
+			}
+			return rendition;
+		}
+	}
+	private final Object renditionLock = new Object();
+
+	/** Whether the player can start this track now: it is complete or its stream is known. */
+	public boolean isPlayable() {
+		return isStream() || isCompleteFileAvailable() || rendition != null;
+	}
+
+	/**
+	 * The player's source for a track that is not complete: it reads the stream cache and has
+	 * the download moved to wherever it misses data.
+	 */
+	MediaSource createStreamSource(MediaItem item) {
+		Rendition current = rendition;
+		if (current == null) throw new IllegalStateException("Stream of " + song + " not resolved");
+		Integer seconds = song.getDuration();
+		long durationUs = seconds == null || seconds <= 0 ? C.TIME_UNSET : seconds * C.MICROS_PER_SECOND;
+		MediaItem streamItem = item.buildUpon()
+				.setUri(Uri.parse("subsonic-stream://" + Uri.encode(current.cacheKey))).build();
+		return StreamPlayback.createMediaSource(StreamCache.get(context), current, streamItem, durationUs,
+				this::requestData);
+	}
+
+	/** Called on the player's loading thread when it misses data; must not block. */
+	private int requestData(String key, long position) {
+		Rendition current = rendition;
+		if (current == null || isFailedMax() || streamFailures >= MAX_STREAM_FAILURES) {
+			return StreamPlayback.Kicker.UNAVAILABLE;
+		}
+		TrackWriter active = writer;
+		if (active != null && active.covers(key, position)) return StreamPlayback.Kicker.WAIT;
+		// A time segment can't be continued by a new download: its bytes would differ.
+		if (current.isTimeAddressable() && position > 0) return StreamPlayback.Kicker.SEGMENT_LOST;
+		DownloadService service = DownloadService.getInstance();
+		if (service == null || !Util.isAllowedToDownload(context)) return StreamPlayback.Kicker.UNAVAILABLE;
+		service.requestDownload(this, TrackWriter.startFor(current, key, position));
+		return StreamPlayback.Kicker.WAIT;
+	}
+
+	/** Time ranges in milliseconds that can be played without waiting, for the progress bar. */
+	public List<long[]> getAvailableRanges(long durationMs) {
+		if (durationMs <= 0) return Collections.emptyList();
+		if (isCompleteFileAvailable()) {
+			List<long[]> all = new ArrayList<>();
+			all.add(new long[] {0, durationMs});
+			return all;
+		}
+		Rendition current = rendition;
+		if (current == null) return Collections.emptyList();
+		return new TrackStore(StreamCache.get(context).cache, current).availableRanges(durationMs);
+	}
+
+	/** A file holding the track's tags: the complete file, or the cached start of the stream. */
+	@Nullable
+	public File getTagFile() {
+		if (isCompleteFileAvailable()) return getCompleteFile();
+		Rendition current = rendition;
+		return current == null ? null : new TrackStore(StreamCache.get(context).cache, current).headFile();
+	}
+
+	/** Drops this track's data from the stream cache. */
+	public void removeStreamCache() {
+		Rendition current = rendition;
+		if (current != null) {
+			new TrackStore(StreamCache.get(context).cache, current).removeAll();
+		}
+	}
+
 	public File getFile() {
 		if (saveFile.exists()) {
 			return saveFile;
@@ -241,27 +381,9 @@ public class DownloadFile implements BufferFile {
         return saveFile.exists() || completeFile.exists();
     }
 
-	@Override
     public synchronized boolean isWorkDone() {
-        return saveFile.exists() || (completeFile.exists() && !save) || saveWhenDone || completeWhenDone;
+        return saveFile.exists() || (completeFile.exists() && !save) || saveWhenDone;
     }
-
-	@Override
-	public void onStart() {
-		setPlaying(true);
-	}
-
-	@Override
-	public void onStop() {
-		setPlaying(false);
-	}
-
-	@Override
-	public synchronized void onResume() {
-		if(!isWorkDone() && !isFailedMax() && !isDownloading() && !isDownloadCancelled()) {
-			download(true);
-		}
-	}
 
 	public synchronized boolean isDownloading() {
         return downloadTask != null && downloadTask.isRunning();
@@ -294,6 +416,7 @@ public class DownloadFile implements BufferFile {
         Util.delete(completeFile);
         Util.delete(saveFile);
 		FileUtil.deleteEmptyDir(parent);
+		removeStreamCache();
     }
 
     public void unpin() {
@@ -336,9 +459,6 @@ public class DownloadFile implements BufferFile {
 			if(saveWhenDone && !isPlaying) {
 				promote(completeFile, saveFile);
 				saveWhenDone = false;
-			} else if(completeWhenDone && !isPlaying) {
-				promote(partialFile, save ? saveFile : completeFile);
-				completeWhenDone = false;
 			}
 		} catch(IOException ex) {
 			Log.w(TAG, "Failed to rename file for " + song, ex);
@@ -346,6 +466,7 @@ public class DownloadFile implements BufferFile {
 		
 		this.isPlaying = isPlaying;
 	}
+	/** Promotes a partial file a crashed older version left complete; see the lifecycle restore. */
 	public void renamePartial() {
 		try {
 			promote(partialFile, completeFile);
@@ -435,8 +556,6 @@ public class DownloadFile implements BufferFile {
 
         @Override
         public Void doInBackground() throws InterruptedException {
-            InputStream in = null;
-            FileOutputStream out = null;
             PowerManager.WakeLock wakeLock = null;
 			WifiManager.WifiLock wifiLock = null;
             try {
@@ -474,6 +593,115 @@ public class DownloadFile implements BufferFile {
                 	musicService = MusicServiceFactory.getMusicService(context);
 				}
 
+				if (song.isVideo()) {
+					downloadWholeFile(musicService);
+					promote(partialFile, save ? saveFile : completeFile);
+				} else {
+					downloadThroughStreamCache(musicService);
+				}
+
+            } catch(InterruptedException x) {
+				throw x;
+			} catch(FileNotFoundException x) {
+				Util.delete(completeFile);
+				Util.delete(saveFile);
+				if(!isCancelled()) {
+					failed = MAX_FAILURES + 1;
+					failedDownload = true;
+					Log.w(TAG, "Failed to download '" + song + "'.", x);
+				}
+			} catch(IOException x) {
+				Util.delete(completeFile);
+				Util.delete(saveFile);
+				if(!isCancelled()) {
+					failedDownload = true;
+					Log.w(TAG, "Failed to download '" + song + "'.", x);
+				}
+			} catch (Exception x) {
+                Util.delete(completeFile);
+                Util.delete(saveFile);
+                if (!isCancelled()) {
+                	failed++;
+                    failedDownload = true;
+                    Log.w(TAG, "Failed to download '" + song + "'.", x);
+                }
+            } finally {
+                if (wakeLock != null) {
+                    wakeLock.release();
+                    Log.i(TAG, "Released wake lock " + wakeLock);
+                }
+				if (wifiLock != null) {
+					wifiLock.release();
+				}
+			}
+			
+			// Only run these if not interrupted, ie: cancelled
+			DownloadService downloadService = DownloadService.getInstance();
+			if(downloadService != null && !isCancelled()) {
+				new CacheCleaner(context, downloadService).cleanSpace();
+				checkDownloads();
+			}
+
+			return null;
+        }
+        
+        /**
+         * Downloads into the stream cache, from where the player reads, starting where it was
+         * last asked to; a finished track is exported to the music cache.
+         */
+        private void downloadThroughStreamCache(MusicService musicService) throws Exception {
+			Rendition current = resolveRendition(musicService);
+			StreamCache streamCache = StreamCache.get(context);
+			TrackStore store = new TrackStore(streamCache.cache, current);
+			long start = downloadStart;
+			TrackWriter previous = writer;
+			if (previous != null && !previous.isFinished()) {
+				// Let a canceled writer release the cache before this one starts on the same track.
+				previous.cancel();
+				previous.awaitFinished(WRITER_HANDOVER_MS);
+			}
+			if (!store.isComplete()) {
+				StreamConnector connector = (r, bytePosition, startSeconds) -> {
+					try {
+						return musicService.openStream(context, r, bytePosition, startSeconds);
+					} catch (IOException e) {
+						throw e;
+					} catch (Exception e) {
+						throw new IOException(e);
+					}
+				};
+				TrackWriter active = new TrackWriter(streamCache, current, connector, streamCache.bandwidthMeter,
+						getBitRate(), start);
+				writer = active;
+				try {
+					active.run();
+					streamFailures = 0;
+				} catch (IOException e) {
+					streamFailures = active.transferredBytes() > 0 ? 1 : streamFailures + 1;
+					throw e;
+				}
+			}
+			if (!store.isComplete()) {
+				// A transcode segment after a seek plays to the end but can't become a file.
+				segmentDone = true;
+				downloadStart = 0;
+				return;
+			}
+			store.exportTo(partialFile);
+			contentLength = partialFile.length();
+			downloadAndSaveCoverArt(musicService);
+			// The player reads the stream cache, so the file can be promoted while playing.
+			promote(partialFile, save ? saveFile : completeFile);
+			downloadStart = 0;
+        }
+
+        private static final long WRITER_HANDOVER_MS = 30_000;
+
+        /** Downloads the whole file in one request; used for videos, which aren't played here. */
+        private void downloadWholeFile(MusicService musicService) throws Exception {
+            InputStream in = null;
+            FileOutputStream out = null;
+            try {
 				// Some devices seem to throw error on partial file which doesn't exist
 				boolean compare;
 				try {
@@ -510,60 +738,12 @@ public class DownloadFile implements BufferFile {
 
 					downloadAndSaveCoverArt(musicService);
 				}
-
-				if(isPlaying) {
-					completeWhenDone = true;
-				} else {
-					promote(partialFile, save ? saveFile : completeFile);
-				}
-
-            } catch(InterruptedException x) {
-				throw x;
-			} catch(FileNotFoundException x) {
-				Util.delete(completeFile);
-				Util.delete(saveFile);
-				if(!isCancelled()) {
-					failed = MAX_FAILURES + 1;
-					failedDownload = true;
-					Log.w(TAG, "Failed to download '" + song + "'.", x);
-				}
-			} catch(IOException x) {
-				Util.delete(completeFile);
-				Util.delete(saveFile);
-				if(!isCancelled()) {
-					failedDownload = true;
-					Log.w(TAG, "Failed to download '" + song + "'.", x);
-				}
-			} catch (Exception x) {
-                Util.delete(completeFile);
-                Util.delete(saveFile);
-                if (!isCancelled()) {
-                	failed++;
-                    failedDownload = true;
-                    Log.w(TAG, "Failed to download '" + song + "'.", x);
-                }
             } finally {
                 Util.close(in);
                 Util.close(out);
-                if (wakeLock != null) {
-                    wakeLock.release();
-                    Log.i(TAG, "Released wake lock " + wakeLock);
-                }
-				if (wifiLock != null) {
-					wifiLock.release();
-				}
-			}
-			
-			// Only run these if not interrupted, ie: cancelled
-			DownloadService downloadService = DownloadService.getInstance();
-			if(downloadService != null && !isCancelled()) {
-				new CacheCleaner(context, downloadService).cleanSpace();
-				checkDownloads();
-			}
-
-			return null;
+            }
         }
-        
+
         private void checkDownloads() {
         	DownloadService downloadService = DownloadService.getInstance();
         	if(downloadService != null) {

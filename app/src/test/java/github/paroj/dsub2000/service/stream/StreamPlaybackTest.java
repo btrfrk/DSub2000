@@ -71,6 +71,8 @@ public class StreamPlaybackTest {
         if (current != null) current.cancel();
         writerThread.shutdownNow();
         server.close();
+        // Empty segments are remembered process-wide.
+        new TrackStore(cache, time()).removeAll();
         cache.release();
     }
 
@@ -86,11 +88,12 @@ public class StreamPlaybackTest {
     }
 
     /** Mirrors the service: one writer, restarted wherever the player misses data. */
-    private boolean kick(Rendition rendition, String key, long position) {
+    private int kick(Rendition rendition, String key, long position) {
         if (Boolean.getBoolean("stream.debug")) System.out.println(System.currentTimeMillis() % 100000 + " kick " + key + " " + position);
         synchronized (writerStarts) {
             TrackWriter current = writer.get();
-            if (current != null && current.covers(key, position)) return true;
+            if (current != null && current.covers(key, position)) return StreamPlayback.Kicker.WAIT;
+            if (rendition.isTimeAddressable() && position > 0) return StreamPlayback.Kicker.SEGMENT_LOST;
             if (current != null) current.cancel();
             long start = TrackWriter.startFor(rendition, key, position);
             TrackWriter next = new TrackWriter(streamCache, rendition, server, null, 128, start);
@@ -98,13 +101,14 @@ public class StreamPlaybackTest {
             writerStarts.add(key + ":" + start + " (miss at " + position + ")");
             writerThread.execute(() -> {
                 try {
+                    if (current != null) current.awaitFinished(10_000);
                     next.run();
                 } catch (Exception e) {
                     // Canceled or failed; the player kicks again if it still needs data.
                     if (Boolean.getBoolean("stream.debug")) e.printStackTrace(System.out);
                 }
             });
-            return true;
+            return StreamPlayback.Kicker.WAIT;
         }
     }
 
@@ -220,6 +224,35 @@ public class StreamPlaybackTest {
         player.release();
         // Segment 20 came from the cache; only segment 0 (start of playback) was requested.
         assertEquals("requests: " + server.requests, 1, server.requests.stream().filter(r -> r.contains("offset=20")).count());
+    }
+
+    @Test
+    public void transcodeWithoutDurationPlaysThroughWithoutRestarting() throws Exception {
+        server.throttleBytesPerSecond = 8_000;
+        Rendition rendition = time();
+        ExoPlayer player = player(rendition, C.TIME_UNSET);
+        player.play();
+        advance(player).ignoringNonFatalErrors().untilState(Player.STATE_ENDED);
+        player.release();
+        // Catching up with the writer never made the player start over.
+        assertEquals("requests: " + server.requests, 1, server.requests.size());
+    }
+
+    @Test
+    public void seekPastTheRealEndEndsTheTrack() throws Exception {
+        server.endSeconds = 50;
+        server.throttleBytesPerSecond = 8_000;
+        Rendition rendition = time();
+        ExoPlayer player = player(rendition, 60 * C.MICROS_PER_SECOND);
+        awaitSeekable(player);
+        player.seekTo(55_000);
+        player.play();
+        advance(player).ignoringNonFatalErrors().untilState(Player.STATE_ENDED);
+        player.release();
+        waitForWriter();
+        assertTrue(new TrackStore(cache, rendition).segments().get(55));
+        assertEquals("requests: " + server.requests, 1,
+                server.requests.stream().filter(r -> r.contains("offset=55")).count());
     }
 
     @Test

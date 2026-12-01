@@ -19,6 +19,8 @@
 package github.paroj.dsub2000.service;
 
 import java.net.HttpURLConnection;
+
+import github.paroj.dsub2000.service.stream.Rendition;
 import java.util.List;
 import java.util.Set;
 
@@ -122,6 +124,15 @@ public interface MusicService {
     HttpURLConnection getDownloadInputStream(Context context, MusicDirectory.Entry song, long offset, int maxBitrate, SilentBackgroundTask task) throws Exception;
 
 	String getMusicUrl(Context context, MusicDirectory.Entry song, int maxBitrate) throws Exception;
+
+	/**
+	 * Decides how to stream {@code song}: the original file or a transcode, given a bit rate cap
+	 * in kbps (0 = none). Makes a network request.
+	 */
+	Rendition getRendition(Context context, MusicDirectory.Entry song, int maxBitrate) throws Exception;
+
+	/** Opens a stream chosen by {@link #getRendition}; see {@link github.paroj.dsub2000.service.stream.StreamConnector}. */
+	HttpURLConnection openStream(Context context, Rendition rendition, long bytePosition, int startSeconds) throws Exception;
 
 	String getVideoUrl(int maxBitrate, Context context, String id);
 	

@@ -140,24 +140,26 @@ public class LiveServerTest {
         };
     }
 
-    private boolean kick(Rendition rendition, StreamConnector connector, String key, long position) {
+    private int kick(Rendition rendition, StreamConnector connector, String key, long position) {
         if (Boolean.getBoolean("stream.debug")) System.out.println(System.currentTimeMillis() % 100000 + " kick " + key + " " + position);
         synchronized (writer) {
             TrackWriter current = writer.get();
-            if (current != null && current.covers(key, position)) return true;
+            if (current != null && current.covers(key, position)) return StreamPlayback.Kicker.WAIT;
+            if (rendition.isTimeAddressable() && position > 0) return StreamPlayback.Kicker.SEGMENT_LOST;
             if (current != null) current.cancel();
             TrackWriter next = new TrackWriter(streamCache, rendition, connector, null, 96,
                     TrackWriter.startFor(rendition, key, position));
             writer.set(next);
             writerThread.execute(() -> {
                 try {
+                    if (current != null) current.awaitFinished(10_000);
                     next.run();
                 } catch (Exception e) {
                     // The player kicks again where it still misses data.
                     if (Boolean.getBoolean("stream.debug")) e.printStackTrace(System.out);
                 }
             });
-            return true;
+            return StreamPlayback.Kicker.WAIT;
         }
     }
 
