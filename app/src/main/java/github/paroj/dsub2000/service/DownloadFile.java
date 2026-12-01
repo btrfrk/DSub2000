@@ -174,11 +174,15 @@ public class DownloadFile {
 		Rendition current = rendition;
 		if(file.exists()) {
 			return file.length();
-		} else if(current != null && new TrackStore(StreamCache.get(context).cache, current).contentLength(
-				new TrackStore(StreamCache.get(context).cache, current).fullKey()) > 0) {
+		}
+		if(current != null) {
 			TrackStore store = new TrackStore(StreamCache.get(context).cache, current);
-			return store.contentLength(store.fullKey());
-		} else if(song.getDuration() == null) {
+			long length = store.contentLength(store.fullKey());
+			if(length > 0) {
+				return length;
+			}
+		}
+		if(song.getDuration() == null) {
 			return 0;
 		} else {
 			int br = ((current != null && current.bitRateKbps > 0 ? current.bitRateKbps : getBitRate()) * 1000) / 8;
@@ -251,6 +255,25 @@ public class DownloadFile {
 		download(highPerformanceWifi);
 	}
 
+	/**
+	 * Whether a download into the stream cache is under way, from preparing it to the writer
+	 * finishing. Counted, because a restarted task overlaps the one it replaces.
+	 */
+	public boolean isWriting() {
+		return activeStreamDownloads.get() > 0;
+	}
+	private final java.util.concurrent.atomic.AtomicInteger activeStreamDownloads =
+			new java.util.concurrent.atomic.AtomicInteger();
+
+	/** Whether the running writer already serves the data at {@code start} (byte or segment second). */
+	public boolean isWritingFrom(long start) {
+		TrackWriter current = writer;
+		Rendition known = rendition;
+		if (current == null || known == null) return false;
+		return known.isTimeAddressable() ? current.covers(known.segmentKey((int) start), 0)
+				: current.covers(known.cacheKey, start);
+	}
+
 	/** Whether the download thread should work on this track. */
 	public boolean needsDownload() {
 		return !isWorkDone() && !segmentDone;
@@ -266,12 +289,14 @@ public class DownloadFile {
 	 * Asks the server how to stream this track (original or transcode, at what bit rate),
 	 * once per track. Makes a network request; call off the main thread.
 	 */
-	public Rendition resolveRendition(MusicService musicService) throws Exception {
+	public Rendition resolveRendition(MusicService musicService, boolean forPlayback) throws Exception {
 		Rendition current = rendition;
 		if (current != null) return current;
 		synchronized (renditionLock) {
 			if (rendition == null) {
-				rendition = musicService.getRendition(context, song, StreamQuality.maxBitrate(context, song));
+				// Playback adapts to the network; pins and syncs keep the user's quality setting.
+				int cap = forPlayback ? StreamQuality.maxBitrate(context) : Util.getMaxBitrate(context);
+				rendition = musicService.getRendition(context, song, cap);
 				Log.i(TAG, "Streaming " + song.getTitle() + " as " + rendition);
 			}
 			return rendition;
@@ -547,7 +572,7 @@ public class DownloadFile {
 
     private class DownloadTask extends SilentBackgroundTask<Void> {
 		private MusicService musicService;
-		private final boolean highPerformanceWifi;
+		final boolean highPerformanceWifi;
 
 		public DownloadTask(Context context, boolean highPerformanceWifi) {
 			super(context);
@@ -650,7 +675,16 @@ public class DownloadFile {
          * last asked to; a finished track is exported to the music cache.
          */
         private void downloadThroughStreamCache(MusicService musicService) throws Exception {
-			Rendition current = resolveRendition(musicService);
+			activeStreamDownloads.incrementAndGet();
+			try {
+				writeStreamCache(musicService);
+			} finally {
+				activeStreamDownloads.decrementAndGet();
+			}
+        }
+
+        private void writeStreamCache(MusicService musicService) throws Exception {
+			Rendition current = resolveRendition(musicService, highPerformanceWifi);
 			StreamCache streamCache = StreamCache.get(context);
 			TrackStore store = new TrackStore(streamCache.cache, current);
 			long start = downloadStart;
@@ -658,8 +692,11 @@ public class DownloadFile {
 			if (previous != null && !previous.isFinished()) {
 				// Let a canceled writer release the cache before this one starts on the same track.
 				previous.cancel();
-				previous.awaitFinished(WRITER_HANDOVER_MS);
+				if (!previous.awaitFinished(WRITER_HANDOVER_MS)) {
+					Log.w(TAG, "Previous download of " + song + " didn't stop in time");
+				}
 			}
+			if (isCancelled()) throw new InterruptedException("Canceled");
 			if (!store.isComplete()) {
 				StreamConnector connector = (r, bytePosition, startSeconds) -> {
 					try {
@@ -672,12 +709,25 @@ public class DownloadFile {
 				};
 				TrackWriter active = new TrackWriter(streamCache, current, connector, streamCache.bandwidthMeter,
 						getBitRate(), start);
-				writer = active;
+				synchronized (DownloadFile.this) {
+					if (isCancelled()) throw new InterruptedException("Canceled");
+					writer = active;
+				}
+				Log.i(TAG, "Downloading " + song + " from " + start + " (" + current + ")");
 				try {
 					active.run();
 					streamFailures = 0;
+				} catch (InterruptedException e) {
+					if (isCancelled()) throw e;
+					// Another task took over this track; this one just ends.
+					Thread.interrupted();
+					return;
 				} catch (IOException e) {
-					streamFailures = active.transferredBytes() > 0 ? 1 : streamFailures + 1;
+					boolean gotData = active.transferredBytes() > 0;
+					streamFailures = gotData ? 1 : streamFailures + 1;
+					// Nothing at all came back: likely an error the server will repeat, which must
+					// count towards giving up (sync adapters retry until then).
+					if (!gotData) throw new Exception("Stream of " + song + " failed", e);
 					throw e;
 				}
 			}

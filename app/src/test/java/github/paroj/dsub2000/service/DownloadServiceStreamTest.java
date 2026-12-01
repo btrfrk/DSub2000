@@ -79,6 +79,9 @@ public class DownloadServiceStreamTest {
         prefs.putString(Constants.PREFERENCES_KEY_PASSWORD + 1, "test");
         prefs.putBoolean(Constants.PREFERENCES_KEY_SERVER_ALLOW_INSECURE + 1, true);
         prefs.commit();
+        if (Boolean.getBoolean("stream.debug")) org.robolectric.shadows.ShadowLog.stream = System.out;
+        // Downloads are only scheduled with mounted storage.
+        org.robolectric.shadows.ShadowEnvironment.setExternalStorageState(android.os.Environment.MEDIA_MOUNTED);
         controller = Robolectric.buildService(DownloadService.class).create();
         service = controller.get();
     }
@@ -181,7 +184,14 @@ public class DownloadServiceStreamTest {
     }
 
     private void originalPlaysWhileDownloadingSeeksAndCompletes() throws Exception {
-        service.download(Collections.singletonList(song()), false, true, false, false, 0, 0);
+        MusicDirectory.Entry next = song();
+        next.setId("tr-3");
+        next.setTitle("Next");
+        next.setPath("Test/Fixtures/03 Next.wav");
+        List<MusicDirectory.Entry> songs = new ArrayList<>();
+        songs.add(song());
+        songs.add(next);
+        service.download(songs, false, true, false, false, 0, 0);
         await("playback", () -> service.getPlayerState() == PlayerState.STARTED);
         DownloadFile file = service.getCurrentPlaying();
         assertTrue("streams before the download completes", !file.isWorkDone());
@@ -200,9 +210,14 @@ public class DownloadServiceStreamTest {
         assertTrue("progress bar shows a gap before the seek target",
                 service.getCurrentPlaying().getAvailableRanges(20_000).size() >= 1);
 
+        // Robolectric's clock runs ahead of the throttled server; stay on this track.
+        service.pause();
         await("complete file", file::isWorkDone);
         assertArrayEquals(wav, Files.readAllBytes(file.getCompleteFile().toPath()));
         assertEquals(1, file.getAvailableRanges(20_000).size());
+        // The player's own download finishing doesn't stall downloading ahead.
+        DownloadFile following = service.getSongs().get(1);
+        await("next track preloaded", following::isWorkDone);
     }
 
     private void transcodeSeeksToNewSegment() throws Exception {

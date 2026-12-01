@@ -99,9 +99,17 @@ public final class TrackStore {
      */
     public int segmentStartFor(long timeUs) {
         int second = (int) Math.max(0, timeUs / C.MICROS_PER_SECOND);
+        long bytesPerSecond = rendition.bytesPerSecond();
         Integer best = null;
         for (java.util.Map.Entry<Integer, Boolean> segment : segments().headMap(second, true).entrySet()) {
-            if (segment.getValue()) best = segment.getKey();
+            boolean usable = segment.getValue();
+            if (!usable && bytesPerSecond > 0) {
+                // A segment still being downloaded serves seeks into what it already has, so
+                // rewinding during the first listen doesn't throw that download away.
+                long cached = Math.max(0, cache.getCachedLength(rendition.segmentKey(segment.getKey()), 0, Long.MAX_VALUE));
+                usable = segment.getKey() + cached / bytesPerSecond > second + 2;
+            }
+            if (usable) best = segment.getKey();
         }
         return best != null ? best : second;
     }

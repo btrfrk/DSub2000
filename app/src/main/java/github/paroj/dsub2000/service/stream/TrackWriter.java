@@ -111,8 +111,9 @@ public final class TrackWriter {
         boolean complete = false;
         try {
             write(key, 0, C.LENGTH_UNSET);
-            if (streamCache.cache.getCachedBytes(key, 0, Long.MAX_VALUE) == 0) {
+            if (startSeconds > 0 && streamCache.cache.getCachedBytes(key, 0, Long.MAX_VALUE) == 0) {
                 // The server had nothing from here: the segment starts past the real end.
+                // (An empty segment 0 is a failure, not an empty track.)
                 store.markEmptySegment(startSeconds);
             }
             complete = store.isComplete(key);
