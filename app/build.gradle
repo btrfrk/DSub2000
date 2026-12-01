@@ -80,6 +80,18 @@ android {
         includeInBundle = false
     }
 
+	testOptions {
+		unitTests {
+			includeAndroidResources = true
+			all {
+				// The live-server test only runs when its credentials are passed in.
+				systemProperty 'dsub.liveServer', System.getProperty('dsub.liveServer', '')
+				systemProperty 'stream.debug', System.getProperty('stream.debug', 'false')
+				testLogging.showStandardStreams = System.getProperty('stream.debug', 'false') == 'true'
+			}
+		}
+	}
+
 	compileOptions {
 		sourceCompatibility JavaVersion.VERSION_17
 		targetCompatibility JavaVersion.VERSION_17
@@ -123,4 +135,12 @@ dependencies {
 	implementation "androidx.media3:media3-common:$media3Version"
 	implementation "androidx.media3:media3-extractor:$media3Version"
 	implementation "androidx.media3:media3-session:$media3Version"
+	implementation "androidx.media3:media3-datasource:$media3Version"
+	implementation "androidx.media3:media3-database:$media3Version"
+	testImplementation 'junit:junit:4.13.2'
+	testImplementation 'org.robolectric:robolectric:4.16'
+	testImplementation 'androidx.test:core:1.6.1'
+	testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+	testImplementation "androidx.media3:media3-test-utils:$media3Version"
+	testImplementation "androidx.media3:media3-test-utils-robolectric:$media3Version"
 }
