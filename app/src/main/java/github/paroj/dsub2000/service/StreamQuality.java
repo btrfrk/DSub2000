@@ -5,7 +5,6 @@ import android.content.Context;
 import androidx.annotation.OptIn;
 import androidx.media3.common.util.UnstableApi;
 
-import github.paroj.dsub2000.domain.MusicDirectory;
 import github.paroj.dsub2000.service.stream.StreamCache;
 import github.paroj.dsub2000.util.Util;
 
@@ -25,8 +24,8 @@ final class StreamQuality {
     private StreamQuality() {
     }
 
-    /** Cap in kbps for {@code song}, 0 for none. */
-    static int maxBitrate(Context context, MusicDirectory.Entry song) {
+    /** Cap in kbps for the next track, 0 for none. */
+    static int maxBitrate(Context context) {
         int setting = Util.getMaxBitrate(context);
         long estimate = StreamCache.get(context).bandwidthMeter.getBitrateEstimate();
         return cap(setting, estimate);

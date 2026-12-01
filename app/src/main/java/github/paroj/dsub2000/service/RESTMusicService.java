@@ -33,6 +33,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
@@ -1186,26 +1187,42 @@ public class RESTMusicService implements MusicService {
 	public Rendition getRendition(Context context, MusicDirectory.Entry song, int maxBitrate) throws Exception {
 		int instance = getInstance(context);
 		String keyBase = "s" + instance + "/" + song.getId();
-		Set<String> extensions = getOpenSubsonicExtensions(context, null);
+		Set<String> extensions = extensionsOrNone(context, instance);
 		if (extensions.contains("transcoding")) {
 			return decideRendition(context, song, maxBitrate, keyBase);
 		}
-		// Servers without the transcoding extension: plain stream calls. The original file is
-		// byte addressable; a transcode can only be restarted at a time offset.
+		// Servers without the transcoding extension (stubbed, not tested against one): plain
+		// stream calls. A transcode is fetched in segments only when the server says it can
+		// start one at a time offset and the output format is known; anything else is treated
+		// as one byte stream, which a server ignoring Range re-sends from the start.
 		List<String> names = new ArrayList<>(Arrays.asList("id", "maxBitRate"));
 		List<Object> values = new ArrayList<>(Arrays.<Object>asList(song.getId(), maxBitrate));
 		String transcoded = song.getTranscodedSuffix();
 		boolean converts = transcoded != null && !transcoded.equalsIgnoreCase(song.getSuffix());
 		Integer sourceRate = song.getBitRate();
 		boolean original = !converts && (maxBitrate == 0 || (sourceRate != null && sourceRate <= maxBitrate));
-		if (original) {
-			return new Rendition(Rendition.Kind.BYTES, keyBase + "/orig", "stream", names, values, null, null,
-					sourceRate == null ? 0 : sourceRate);
+		if (!original && converts && extensions.contains("transcodeOffset")) {
+			int rate = maxBitrate > 0 ? maxBitrate : 0;
+			return new Rendition(Rendition.Kind.TIME, keyBase + "/" + transcoded + rate, "stream", names, values,
+					"timeOffset", transcoded, rate);
 		}
-		String container = converts ? transcoded : song.getSuffix();
-		int rate = maxBitrate > 0 ? maxBitrate : 0;
-		return new Rendition(Rendition.Kind.TIME, keyBase + "/" + container + rate, "stream", names, values,
-				"timeOffset", container, rate);
+		int rate = original ? (sourceRate == null ? 0 : sourceRate) : maxBitrate;
+		return new Rendition(Rendition.Kind.BYTES, keyBase + (original ? "/orig" : "/stream" + maxBitrate), "stream",
+				names, values, null, null, rate);
+	}
+
+	/** Servers whose extension lookup failed: they get the plain stream calls for this session. */
+	private static final Set<Integer> NO_EXTENSIONS = Collections.synchronizedSet(new HashSet<Integer>());
+
+	private Set<String> extensionsOrNone(Context context, int instance) {
+		if (NO_EXTENSIONS.contains(instance)) return Collections.emptySet();
+		try {
+			return getOpenSubsonicExtensions(context, null);
+		} catch (Exception e) {
+			Log.w(TAG, "No OpenSubsonic extensions, streaming with plain calls", e);
+			NO_EXTENSIONS.add(instance);
+			return Collections.emptySet();
+		}
 	}
 
 	private Rendition decideRendition(Context context, MusicDirectory.Entry song, int maxBitrate, String keyBase) throws Exception {
@@ -1243,7 +1260,8 @@ public class RESTMusicService implements MusicService {
 		}
 		if (!"ok".equals(response.optString("status"))) {
 			JSONObject error = response.optJSONObject("error");
-			throw new IOException("Transcode decision failed: " + (error == null ? response : error.optString("message")));
+			// Not an IOException: a refusal is permanent and must count as a failed download.
+			throw new Exception("Transcode decision failed: " + (error == null ? response : error.optString("message")));
 		}
 		JSONObject decision = response.getJSONObject("transcodeDecision");
 		String params = decision.getString("transcodeParams");
@@ -1256,7 +1274,7 @@ public class RESTMusicService implements MusicService {
 					streamValues, null, null, rate);
 		}
 		if (!decision.optBoolean("canTranscode")) {
-			throw new IOException("Server can't stream " + song.getId() + ": " + decision.optString("errorReason"));
+			throw new Exception("Server can't stream " + song.getId() + ": " + decision.optString("errorReason"));
 		}
 		JSONObject target = decision.getJSONObject("transcodeStream");
 		String container = target.optString("container", "ogg");
@@ -2332,7 +2350,9 @@ public class RESTMusicService implements MusicService {
 		// Connect and add headers
 		URL urlObj = new URL(url);
 		HttpURLConnection connection = (HttpURLConnection) urlObj.openConnection();
-		if(url.indexOf("getCoverArt") == -1 && url.indexOf("stream") == -1 && url.indexOf("getAvatar") == -1) {
+		// Binary downloads must arrive uncompressed: they are written to disk as they come.
+		String lowerUrl = url.toLowerCase(Locale.ROOT);
+		if(lowerUrl.indexOf("getcoverart") == -1 && lowerUrl.indexOf("stream") == -1 && lowerUrl.indexOf("getavatar") == -1) {
 			connection.addRequestProperty("Accept-Encoding", "gzip");
 		}
 		connection.addRequestProperty("User-Agent", Constants.REST_CLIENT_ID);

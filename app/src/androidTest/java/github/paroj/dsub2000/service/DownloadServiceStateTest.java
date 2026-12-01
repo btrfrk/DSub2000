@@ -262,7 +262,7 @@ public class DownloadServiceStateTest {
             @Override public boolean isCompleteFileAvailable() { return available.getCount() == 0; }
             @Override public boolean isWorkDone() { return available.getCount() == 0; }
             @Override public void download(boolean highPerformanceWifi) { }
-            @Override public Rendition resolveRendition(MusicService musicService) throws Exception {
+            @Override public Rendition resolveRendition(MusicService musicService, boolean forPlayback) throws Exception {
                 if (!available.await(10, TimeUnit.SECONDS)) throw new IOException("Track did not become available");
                 return null;
             }
