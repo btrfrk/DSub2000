@@ -62,7 +62,6 @@ public class SongView extends UpdateView2<MusicDirectory.Entry, Boolean> {
 
 	private boolean playing = false;
 	private boolean rightImage = false;
-	private int moreImage = 0;
 	private boolean isWorkDone = false;
 	private boolean isSaved = false;
 	private boolean downloading;
@@ -93,6 +92,9 @@ public class SongView extends UpdateView2<MusicDirectory.Entry, Boolean> {
 		bookmarkButton.setFocusable(false);
 		playedButton = (ImageButton) findViewById(R.id.song_played);
 		moreButton = (ImageView) findViewById(R.id.item_more);
+		statusView = (ImageView) findViewById(R.id.item_status);
+		// Keep the slot so durations line up between cached and uncached rows.
+		statusHiddenVisibility = View.INVISIBLE;
 		bottomRowView = findViewById(R.id.song_bottom);
 		suffixTextView = (TextView) findViewById(R.id.song_suffix);
 	}
@@ -145,12 +147,11 @@ public class SongView extends UpdateView2<MusicDirectory.Entry, Boolean> {
 				}
 			}
 
-			durationTextView.setText(Util.formatDuration(song.getDuration()));
 			bottomRowView.setVisibility(View.VISIBLE);
 		} else {
 			bottomRowView.setVisibility(View.GONE);
-			statusTextView.setText(Util.formatDuration(song.getDuration()));
 		}
+		durationTextView.setText(Util.formatDuration(song.getDuration()));
 
 		String title = song.getTitle();
 			if ((title == null || title.isEmpty()) && song.getId() != null) {
@@ -275,16 +276,7 @@ public class SongView extends UpdateView2<MusicDirectory.Entry, Boolean> {
 			}
 		}
 
-		if (isWorkDone) {
-			int moreImage = isSaved ? R.drawable.download_pinned : R.drawable.download_cached;
-			if(moreImage != this.moreImage) {
-				moreButton.setImageResource(moreImage);
-				this.moreImage = moreImage;
-			}
-		} else if(this.moreImage != R.drawable.download_none) {
-			moreButton.setImageResource(DrawableTint.getDrawableRes(context, R.attr.download_none));
-			this.moreImage = R.drawable.download_none;
-		}
+		setStatusImage(isWorkDone ? (isSaved ? R.drawable.download_pinned : R.drawable.download_cached) : 0);
 
 		if (downloading && estimatedSize > 0) {
 			double percentage = (currentSize * 100.0) / estimatedSize;

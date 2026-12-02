@@ -49,6 +49,7 @@ public class PlaylistView extends UpdateView<Playlist> {
 		}
 		titleView = (TextView) findViewById(R.id.item_name);
 		moreButton = (ImageView) findViewById(R.id.item_more);
+		statusView = (ImageView) findViewById(R.id.item_status);
 
 		this.imageLoader = imageLoader;
 	}
