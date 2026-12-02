@@ -1154,6 +1154,11 @@ public class SelectDirectoryFragment extends SubsonicFragment implements Section
 		RecyclingImageView art = (RecyclingImageView) header.findViewById(R.id.select_album_art);
 		if(!Util.isLargeListArt(context)) {
 			art.setVisibility(View.GONE);
+			// Without the art the text would sit flush against the edges; match the list row insets
+			float density = context.getResources().getDisplayMetrics().density;
+			int horizontal = Math.round(16 * density);
+			int vertical = Math.round(12 * density);
+			header.findViewById(R.id.select_album_text_layout).setPadding(horizontal, vertical, horizontal, vertical);
 			return;
 		}
 		setupCoverArtImpl(art);
