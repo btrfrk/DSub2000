@@ -67,6 +67,10 @@ public final class TrackStore {
         EMPTY_SEGMENTS.add(rendition.segmentKey(start));
     }
 
+    static void clearEmptySegments() {
+        EMPTY_SEGMENTS.clear();
+    }
+
     /** Whether the whole track is cached and can be exported. */
     public boolean isComplete() {
         String key = fullKey();
@@ -112,15 +116,6 @@ public final class TrackStore {
             if (usable) best = segment.getKey();
         }
         return best != null ? best : second;
-    }
-
-    /** Drops segments that were cut short; they can never be continued. */
-    public void removeIncompleteSegments(int keepStart) {
-        for (java.util.Map.Entry<Integer, Boolean> segment : segments().entrySet()) {
-            if (!segment.getValue() && segment.getKey() != keepStart) {
-                removeQuietly(rendition.segmentKey(segment.getKey()));
-            }
-        }
     }
 
     public void removeSegment(int start) {

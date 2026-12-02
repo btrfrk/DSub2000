@@ -13,6 +13,7 @@ import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
 
 import java.io.File;
+import java.util.ArrayList;
 
 /**
  * Process-wide cache for tracks that are still being downloaded.
@@ -94,6 +95,18 @@ public final class StreamCache {
         public void onSpanTouched(Cache cache, CacheSpan oldSpan, CacheSpan newSpan) {
             delegate.onSpanTouched(cache, oldSpan, newSpan);
         }
+    }
+
+    /** Drops all cached streams and segments. Safe while the cache is open. */
+    public void clear() {
+        for (String key : new ArrayList<>(cache.getKeys())) {
+            try {
+                cache.removeResource(key);
+            } catch (RuntimeException ignored) {
+                // A span currently locked by a writer is skipped.
+            }
+        }
+        TrackStore.clearEmptySegments();
     }
 
     /** Wakes readers waiting for data; called whenever a writer commits a span. */

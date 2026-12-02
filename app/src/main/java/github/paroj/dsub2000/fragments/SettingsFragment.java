@@ -57,6 +57,7 @@ import github.paroj.dsub2000.activity.SubsonicActivity;
 import github.paroj.dsub2000.service.DownloadService;
 import github.paroj.dsub2000.service.MusicService;
 import github.paroj.dsub2000.service.MusicServiceFactory;
+import github.paroj.dsub2000.service.stream.StreamCache;
 import github.paroj.dsub2000.util.Constants;
 import github.paroj.dsub2000.util.FileUtil;
 import github.paroj.dsub2000.util.LoadingTask;
@@ -326,6 +327,7 @@ public class SettingsFragment extends PreferenceCompatFragment implements Shared
 									FileUtil.deleteSerializedCache(context);
 									FileUtil.deleteArtworkCache(context);
 									FileUtil.deleteAvatarCache(context);
+									StreamCache.get(context).clear();
 									return null;
 								}
 

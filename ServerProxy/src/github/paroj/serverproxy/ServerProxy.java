@@ -86,9 +86,6 @@ public abstract class ServerProxy implements Runnable, Closeable {
 		}
 	}
 
-	public String getPrivateAddress(String request) {
-		return getAddress("127.0.0.1", request);
-	}
 	public String getPublicAddress(String request) {
 		WifiManager wifiManager = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
 		int ipAddress = wifiManager.getConnectionInfo().getIpAddress();

@@ -191,7 +191,7 @@ public class DownloadService extends MediaLibraryService {
 	private int currentPlayingIndex = -1;
 	private DownloadFile nextPlaying;
 	private DownloadFile currentDownloading;
-	private SilentBackgroundTask bufferTask;
+	private SilentBackgroundTask prepareStreamTask;
 	/** A download the player asked for (e.g. the next track for gapless); kept until it finishes. */
 	private DownloadFile priorityDownload;
 	private Runnable pendingDownloadRequest;
@@ -371,7 +371,7 @@ public class DownloadService extends MediaLibraryService {
 
 		if(currentPlaying != null) currentPlaying.setPlaying(false);
 		stopSleepTimer();
-		cancelBufferTask();
+		cancelPrepareStreamTask();
 		lifecycleSupport.onDestroy();
 		playbackWorker.removeCallbacksAndMessages(null);
 		playbackWorker.post(effectsController::release);
@@ -1315,14 +1315,14 @@ public class DownloadService extends MediaLibraryService {
 			return;
 		}
 
-		cancelBufferTask();
+		cancelPrepareStreamTask();
 		localReadyState = readyState;
 		boolean start = readyState == STARTED;
 		if (start) setResumptionAllowed(true);
 		cachedPosition = position;
 		setCurrentPlaying(index, start);
 		if (remoteState == LOCAL) {
-			bufferAndPlay(position);
+			prepareAndPlay(position);
 		} else {
 			remoteController.prepareTrack(index, currentPlaying, start, position / 1000);
 		}
@@ -1519,7 +1519,7 @@ public class DownloadService extends MediaLibraryService {
 		Util.onUserPlaybackPaused(this);
 		localReadyState = PAUSED;
 		setResumptionAllowed(false);
-		cancelBufferTask();
+		cancelPrepareStreamTask();
 		try {
 			if (remoteState == LOCAL) {
 				if (playerState.isReady()) cachedPosition = mediaPlayer.getCurrentPosition();
@@ -1562,17 +1562,17 @@ public class DownloadService extends MediaLibraryService {
 		}
 	}
 
-	private synchronized void cancelBufferTask() {
-		if (bufferTask != null) {
-			bufferTask.cancel();
-			bufferTask = null;
+	private synchronized void cancelPrepareStreamTask() {
+		if (prepareStreamTask != null) {
+			prepareStreamTask.cancel();
+			prepareStreamTask = null;
 		}
 	}
 
 	public synchronized void reset() {
 		playbackError = null;
 		localReadyState = PAUSED;
-		cancelBufferTask();
+		cancelPrepareStreamTask();
 		try {
 			// Only set to idle if it's not being killed to start RemoteController
 			if(remoteState == LOCAL) {
@@ -1821,12 +1821,20 @@ public class DownloadService extends MediaLibraryService {
 
 	public boolean isSeekable() {
 		if(remoteState == LOCAL) {
-			return currentPlaying != null && playerState != PREPARING && mediaPlayer.isSeekable();
+			return currentPlaying != null && playerState != PREPARING && playerState != DOWNLOADING
+					&& mediaPlayer.isSeekable();
 		} else if(remoteController != null) {
 			return remoteController.isSeekable();
 		} else {
 			return false;
 		}
+	}
+
+	/** Whether local playback is currently holding or queuing {@code song} (so its stream cache must stay). */
+	synchronized boolean isPlaybackUsing(MusicDirectory.Entry song) {
+		if (remoteState != LOCAL || song == null) return false;
+		return (currentPlaying != null && song.equals(currentPlaying.getSong()))
+				|| (nextPlaying != null && song.equals(nextPlaying.getSong()));
 	}
 
 	public boolean isRemoteEnabled() {
@@ -2007,7 +2015,7 @@ public class DownloadService extends MediaLibraryService {
 		mediaRouter.stopScan();
 	}
 
-	private void bufferAndPlay(int position) {
+	private void prepareAndPlay(int position) {
 		if (currentPlaying.isCompleteFileAvailable() || currentPlaying.isStream()) {
 			doPlay(currentPlaying, position, false);
 		} else if (Util.isAllowedToDownload(this)) {
@@ -2021,8 +2029,8 @@ public class DownloadService extends MediaLibraryService {
 			// Not PREPARING: next/previous must keep working while the server is asked.
 			// Publish before dispatch so a cancelled task cannot undo a later stop.
 			setPlayerState(DOWNLOADING);
-			bufferTask = new PrepareStreamTask(currentPlaying, true);
-			bufferTask.execute();
+			prepareStreamTask = new PrepareStreamTask(currentPlaying, true);
+			prepareStreamTask.execute();
 			setNextPlaying();
 		} else {
 			// Skip unavailable files directly. The Next command seeks within a single track.
@@ -2201,7 +2209,7 @@ public class DownloadService extends MediaLibraryService {
 	}
 
 	synchronized void handleError(Exception x) {
-		cancelBufferTask();
+		cancelPrepareStreamTask();
 		localReadyState = PAUSED;
 		setResumptionAllowed(false);
 		Log.w(TAG, "Media player error: " + x, x);
@@ -2593,7 +2601,7 @@ public class DownloadService extends MediaLibraryService {
 					Iterator<DownloadFile> iterator = cleanupCandidates.iterator();
 					while (iterator.hasNext()) {
 						DownloadFile downloadFile = iterator.next();
-						if (downloadFile != currentPlaying && downloadFile != currentDownloading) {
+						if (downloadFile != currentDownloading && !isPlaybackUsing(downloadFile.getSong())) {
 							claimed.add(downloadFile);
 							iterator.remove();
 						}
@@ -2602,9 +2610,9 @@ public class DownloadService extends MediaLibraryService {
 
 				for (DownloadFile downloadFile : claimed) {
 					// The queue can advance while the filesystem work runs; never delete
-					// the files of the entry that started playing in the meantime.
+					// the files or stream cache of an entry currently playing or queued next.
 					synchronized (DownloadService.this) {
-						if (downloadFile == currentPlaying || downloadFile == currentDownloading) {
+						if (downloadFile == currentDownloading || isPlaybackUsing(downloadFile.getSong())) {
 							cleanupCandidates.add(downloadFile);
 							continue;
 						}
@@ -3139,8 +3147,8 @@ public class DownloadService extends MediaLibraryService {
 				Log.w(TAG, "Unable to prepare streaming " + downloadFile, e);
 				synchronized (DownloadService.this) {
 					if (!play && preparingNext == downloadFile) preparingNext = null;
-					if (play && bufferTask == this && !isCancelled() && downloadFile == currentPlaying) {
-						bufferTask = null;
+					if (play && prepareStreamTask == this && !isCancelled() && downloadFile == currentPlaying) {
+						prepareStreamTask = null;
 						handleError(e);
 					}
 				}
@@ -3150,8 +3158,8 @@ public class DownloadService extends MediaLibraryService {
 				if (!play) {
 					if (preparingNext == downloadFile) preparingNext = null;
 					if (downloadFile == nextPlaying) queueNextWhenReady();
-				} else if (bufferTask == this && !isCancelled() && downloadFile == currentPlaying) {
-					bufferTask = null;
+				} else if (prepareStreamTask == this && !isCancelled() && downloadFile == currentPlaying) {
+					prepareStreamTask = null;
 					// A seek while preparing moved cachedPosition.
 					doPlay(downloadFile, cachedPosition, false);
 				}
