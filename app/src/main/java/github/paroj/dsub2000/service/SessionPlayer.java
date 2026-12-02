@@ -124,7 +124,8 @@ public final class SessionPlayer extends SimpleBasePlayer implements DownloadSer
         // Read off the service lock: the local player publishes seekability in a snapshot.
         boolean seekable = remoteEnabled
                 ? service.getRemoteController() != null && service.getRemoteController().isSeekable()
-                : current != null && state != PlayerState.PREPARING && service.isLocalPlayerSeekable();
+                : current != null && state != PlayerState.PREPARING && state != PlayerState.DOWNLOADING
+                        && service.isLocalPlayerSeekable();
 
         // SimpleBasePlayer requires a unique UID per playlist entry. The queue
         // should never contain the same DownloadFile twice, but stay defensive:

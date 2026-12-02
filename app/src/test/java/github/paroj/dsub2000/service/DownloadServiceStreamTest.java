@@ -32,6 +32,8 @@ import java.util.regex.Pattern;
 
 import github.paroj.dsub2000.domain.MusicDirectory;
 import github.paroj.dsub2000.domain.PlayerState;
+import github.paroj.dsub2000.service.stream.StreamCache;
+import github.paroj.dsub2000.service.stream.TrackStore;
 import github.paroj.dsub2000.util.Constants;
 import github.paroj.dsub2000.util.Util;
 import okhttp3.mockwebserver.Dispatcher;
@@ -188,9 +190,14 @@ public class DownloadServiceStreamTest {
         next.setId("tr-3");
         next.setTitle("Next");
         next.setPath("Test/Fixtures/03 Next.wav");
+        MusicDirectory.Entry third = song();
+        third.setId("tr-4");
+        third.setTitle("Third");
+        third.setPath("Test/Fixtures/04 Third.wav");
         List<MusicDirectory.Entry> songs = new ArrayList<>();
         songs.add(song());
         songs.add(next);
+        songs.add(third);
         service.download(songs, false, true, false, false, 0, 0);
         await("playback", () -> service.getPlayerState() == PlayerState.STARTED);
         DownloadFile file = service.getCurrentPlaying();
@@ -218,6 +225,10 @@ public class DownloadServiceStreamTest {
         // The player's own download finishing doesn't stall downloading ahead.
         DownloadFile following = service.getSongs().get(1);
         await("next track preloaded", following::isWorkDone);
+        DownloadFile preloaded = service.getSongs().get(2);
+        await("third track preloaded", preloaded::isWorkDone);
+        // A preloaded track not held by playback drops its stream cache copy after export.
+        assertEquals(0L, new TrackStore(StreamCache.get(service).cache, preloaded.getRendition()).cachedBytes());
     }
 
     private void transcodeSeeksToNewSegment() throws Exception {
