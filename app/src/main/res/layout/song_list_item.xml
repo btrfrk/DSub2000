@@ -76,22 +76,6 @@
 				android:visibility="gone" />
 
 			<TextView
-				android:id="@+id/song_status"
-				android:layout_width="wrap_content"
-				android:layout_height="wrap_content"
-				android:layout_gravity="right|top"
-				android:drawablePadding="1dip"
-				android:paddingRight="2dip" />
-
-			<ImageView
-				android:id="@+id/song_status_icon"
-				android:layout_width="@dimen/SongStatusIcon"
-				android:layout_height="@dimen/SongStatusIcon"
-				android:layout_gravity="top|end"
-				android:src="?attr/downloading"
-				android:visibility="gone"/>
-
-			<TextView
 				android:id="@+id/song_suffix"
 				android:layout_width="wrap_content"
 				android:layout_height="wrap_content"
@@ -133,6 +117,22 @@
 
 		</LinearLayout>
 	</LinearLayout>
+
+	<TextView
+		android:id="@+id/song_status"
+		android:layout_width="wrap_content"
+		android:layout_height="wrap_content"
+		android:layout_gravity="center_vertical"
+		android:drawablePadding="1dip"
+		android:paddingRight="2dip" />
+
+	<ImageView
+		android:id="@+id/song_status_icon"
+		android:layout_width="@dimen/SongStatusIcon"
+		android:layout_height="@dimen/SongStatusIcon"
+		android:layout_gravity="center_vertical"
+		android:src="?attr/downloading"
+		android:visibility="gone"/>
 
 	<TextView
 		android:id="@+id/song_duration"
