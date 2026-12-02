@@ -59,11 +59,14 @@ public abstract class UpdateView<T> extends LinearLayout {
 	protected RatingBar ratingBar;
 	protected ImageButton starButton;
 	protected ImageView moreButton;
+	// Cached/pinned indicator; the more button itself always shows the menu dots.
+	protected ImageView statusView;
+	protected int statusHiddenVisibility = View.GONE;
+	private int statusImage = 0;
 	protected View coverArtView;
 	
 	protected boolean exists = false;
 	protected boolean pinned = false;
-	protected boolean shaded = false;
 	protected boolean starred = false;
 	protected boolean isStarred = false;
 	protected int isRated = 0;
@@ -256,19 +259,7 @@ public abstract class UpdateView<T> extends LinearLayout {
 		
 	}
 	protected void update() {
-		if(moreButton != null) {
-			if(exists || pinned) {
-				if(!shaded) {
-					moreButton.setImageResource(exists ? R.drawable.download_cached : R.drawable.download_pinned);
-					shaded = true;
-				}
-			} else {
-				if(shaded) {
-					moreButton.setImageResource(DrawableTint.getDrawableRes(context, R.attr.download_none));
-					shaded = false;
-				}
-			}
-		}
+		setStatusImage(exists ? R.drawable.download_cached : (pinned ? R.drawable.download_pinned : 0));
 		
 		if(starButton != null) {
 			if(isStarred) {
@@ -303,6 +294,21 @@ public abstract class UpdateView<T> extends LinearLayout {
 			if(recyclingImageView.isInvalidated()) {
 				onUpdateImageView();
 			}
+		}
+	}
+
+	/** Shows the given indicator drawable, or hides the indicator for 0. */
+	protected void setStatusImage(int image) {
+		if(statusView == null || image == statusImage) {
+			return;
+		}
+
+		statusImage = image;
+		if(image == 0) {
+			statusView.setVisibility(statusHiddenVisibility);
+		} else {
+			statusView.setImageResource(image);
+			statusView.setVisibility(View.VISIBLE);
 		}
 	}
 
