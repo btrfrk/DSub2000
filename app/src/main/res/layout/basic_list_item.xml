@@ -29,6 +29,14 @@
 		android:visibility="gone" />
 
 	<ImageView
+		android:id="@+id/item_status"
+		style="@style/ListStatusIcon"
+		android:layout_width="@dimen/ListStatusIcon"
+		android:layout_height="@dimen/ListStatusIcon"
+		android:layout_gravity="center_vertical"
+		android:visibility="gone" />
+
+	<ImageView
 		android:id="@+id/item_more"
 		style="@style/MoreButton"
 		android:layout_width="wrap_content"

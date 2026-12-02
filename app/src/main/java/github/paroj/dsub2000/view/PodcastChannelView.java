@@ -59,6 +59,7 @@ public class PodcastChannelView extends UpdateView<PodcastChannel> {
 			starButton.setFocusable(false);
 		}
 		moreButton = (ImageView) findViewById(R.id.item_more);
+		statusView = (ImageView) findViewById(R.id.item_status);
 		moreButton.setOnClickListener(new View.OnClickListener() {
 			public void onClick(View v) {
 				v.showContextMenu();
@@ -89,21 +90,7 @@ public class PodcastChannelView extends UpdateView<PodcastChannel> {
 	
 	@Override
 	protected void updateBackground() {
-		if(SyncUtil.isSyncedPodcast(context, item.getId())) {
-			if(exists) {
-				shaded = false;
-				exists = false;
-			}
-			pinned = true;
-		} else if(file.exists()) {
-			if(pinned) {
-				shaded = false;
-				pinned = false;
-			}
-			exists = true;
-		} else {
-			pinned = false;
-			exists = false;
-		}
+		pinned = SyncUtil.isSyncedPodcast(context, item.getId());
+		exists = !pinned && file.exists();
 	}
 }
