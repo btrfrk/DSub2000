@@ -89,11 +89,13 @@ public class DownloadFile {
 	/** Where the next download starts: a byte, or the start second of a time segment. */
 	private volatile long downloadStart = 0;
 	/**
-	 * A transcode segment that started after 0 was finished: it can't become a complete file,
-	 * so the track needs no further download until the player asks for more.
+	 * A transcode segment that started after 0 was finished, or an adaptive downgrade finished:
+	 * it shouldn't become a complete music-cache file, so no further download is needed until
+	 * the player asks for more.
 	 */
 	private volatile boolean segmentDone = false;
-	private long currentSpeed = 0;
+	/** Whether playback's throughput cap forced a transcode below the user's quality setting. */
+	private volatile boolean adaptiveDowngrade = false;
 	private boolean rateLimit = false;
 
     public DownloadFile(Context context, MusicDirectory.Entry song, boolean save) {
@@ -125,7 +127,7 @@ public class DownloadFile {
      * Returns the effective bit rate.
      */
     public int getBitRate() {
-		if(bitRate == UNKNOWN_BITRATE || !partialFile.exists()) {
+		if(bitRate == UNKNOWN_BITRATE) {
 			bitRate = getActualBitrate();
 		}
         if (bitRate > 0) {
@@ -151,10 +153,6 @@ public class DownloadFile {
 		return br;
 	}
 	
-	public Long getContentLength() {
-		return contentLength;
-	}
-
 	/** Bytes of the track available locally: the complete file, or what the stream cache holds. */
 	public long getCurrentSize() {
 		File file = getCompleteFile();
@@ -189,10 +187,6 @@ public class DownloadFile {
 			int duration = song.getDuration();
 			return br * duration;
 		}
-	}
-
-	public long getBytesPerSecond() {
-		return currentSpeed;
 	}
 
     public synchronized void download() {
@@ -230,7 +224,7 @@ public class DownloadFile {
 		SongDBHandler.getHandler(context).addSong(this);  // Add every locally available
 		// song to db so we can use their serverId for offline scrobbling
     	FileUtil.createDirectoryForParent(saveFile);
-		if(bitRate == UNKNOWN_BITRATE || !partialFile.exists()) {
+		if(bitRate == UNKNOWN_BITRATE) {
 			bitRate = getActualBitrate();
 		}
     }
@@ -295,8 +289,12 @@ public class DownloadFile {
 		synchronized (renditionLock) {
 			if (rendition == null) {
 				// Playback adapts to the network; pins and syncs keep the user's quality setting.
-				int cap = forPlayback ? StreamQuality.maxBitrate(context) : Util.getMaxBitrate(context);
-				rendition = musicService.getRendition(context, song, cap);
+				int setting = Util.getMaxBitrate(context);
+				int cap = forPlayback ? StreamQuality.maxBitrate(context) : setting;
+				Rendition chosen = musicService.getRendition(context, song, cap);
+				adaptiveDowngrade = forPlayback && chosen.isTimeAddressable()
+						&& cap > 0 && (setting == 0 || cap < setting);
+				rendition = chosen;
 				Log.i(TAG, "Streaming " + song.getTitle() + " as " + rendition);
 			}
 			return rendition;
@@ -366,16 +364,6 @@ public class DownloadFile {
 		Rendition current = rendition;
 		if (current != null) {
 			new TrackStore(StreamCache.get(context).cache, current).removeAll();
-		}
-	}
-
-	public File getFile() {
-		if (saveFile.exists()) {
-			return saveFile;
-		} else if (completeFile.exists()) {
-			return completeFile;
-		} else {
-			return partialFile;
 		}
 	}
 
@@ -456,6 +444,7 @@ public class DownloadFile {
         boolean ok = true;
         if (completeFile.exists() || saveFile.exists()) {
             ok = Util.delete(partialFile);
+            removeStreamCache();
         }
         if (saveFile.exists()) {
             ok &= Util.delete(completeFile);
@@ -498,9 +487,6 @@ public class DownloadFile {
 		} catch(IOException ex) {
 			Log.w(TAG, "Failed to rename file " + partialFile + " to " + completeFile, ex);
 		}
-	}
-	public boolean getPlaying() {
-		return isPlaying;
 	}
 	
 	private void deleteFromStore() {
@@ -731,18 +717,24 @@ public class DownloadFile {
 					throw e;
 				}
 			}
-			if (!store.isComplete()) {
-				// A transcode segment after a seek plays to the end but can't become a file.
+			if (!store.isComplete() || (!save && adaptiveDowngrade)) {
+				// A seeked transcode, or one temporarily downgraded below the user's quality
+				// setting for a slow network, stays in the stream cache instead of becoming a file.
 				segmentDone = true;
 				downloadStart = 0;
 				return;
 			}
 			store.exportTo(partialFile);
-			contentLength = partialFile.length();
 			downloadAndSaveCoverArt(musicService);
 			// The player reads the stream cache, so the file can be promoted while playing.
 			promote(partialFile, save ? saveFile : completeFile);
 			downloadStart = 0;
+			// Background downloads and syncs aren't being played from the stream cache; drop their
+			// spans right away so bulk downloads don't double-store or churn the LRU.
+			DownloadService service = DownloadService.getInstance();
+			if (service == null || !service.isPlaybackUsing(song)) {
+				store.removeAll();
+			}
         }
 
         private static final long WRITER_HANDOVER_MS = 30_000;
@@ -864,20 +856,16 @@ public class DownloadFile {
             long count = 0;
             int n;
             long lastLog = System.currentTimeMillis();
-			long lastCount = 0;
 
 			boolean activeLimit = rateLimit;
             while (!isCancelled() && (n = in.read(buffer)) != -1) {
                 out.write(buffer, 0, n);
                 count += n;
-				lastCount += n;
 
                 long now = System.currentTimeMillis();
                 if (now - lastLog > 3000L) {  // Only every so often.
                     Log.i(TAG, "Downloaded " + Util.formatBytes(count) + " of " + song);
-					currentSpeed = lastCount / ((now - lastLog) / 1000L);
                     lastLog = now;
-					lastCount = 0;
 					
 					// Re-establish every few seconds whether screen is on or not
 					if(rateLimit) {

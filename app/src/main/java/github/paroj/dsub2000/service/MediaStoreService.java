@@ -19,6 +19,7 @@
 package github.paroj.dsub2000.service;
 
 import java.io.File;
+import java.util.Locale;
 
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -27,6 +28,7 @@ import android.net.Uri;
 import android.provider.MediaStore;
 import android.util.Log;
 import github.paroj.dsub2000.domain.MusicDirectory;
+import github.paroj.dsub2000.service.stream.Rendition;
 import github.paroj.dsub2000.util.FileUtil;
 import github.paroj.dsub2000.util.Util;
 
@@ -63,7 +65,12 @@ public class MediaStoreService {
 			if (song.getYear() != null) {
 				values.put(MediaStore.Audio.AudioColumns.YEAR, song.getYear());
 			}
-			if(song.getTranscodedContentType() != null) {
+			Rendition rendition = downloadFile.getRendition();
+			String transcodedMime = rendition != null && rendition.isTimeAddressable()
+					? mimeTypeForContainer(rendition.container) : null;
+			if(transcodedMime != null) {
+				values.put(MediaStore.MediaColumns.MIME_TYPE, transcodedMime);
+			} else if(song.getTranscodedContentType() != null) {
 				values.put(MediaStore.MediaColumns.MIME_TYPE, song.getTranscodedContentType());
 			} else {
 				values.put(MediaStore.MediaColumns.MIME_TYPE, song.getContentType());
@@ -151,6 +158,31 @@ public class MediaStoreService {
 				new String[]{start.getAbsolutePath()});
 		if (n > 0) {
 			Log.i(TAG, "Rename media store row for " + start + " to " + end);
+		}
+	}
+
+	private static String mimeTypeForContainer(String container) {
+		if (container == null) return null;
+		switch (container.toLowerCase(Locale.ROOT)) {
+			case "ogg":
+			case "oga":
+			case "opus":
+				return "audio/ogg";
+			case "mp3":
+			case "mpeg":
+				return "audio/mpeg";
+			case "flac":
+				return "audio/flac";
+			case "aac":
+			case "adts":
+				return "audio/aac";
+			case "m4a":
+			case "mp4":
+				return "audio/mp4";
+			case "wav":
+				return "audio/wav";
+			default:
+				return null;
 		}
 	}
 

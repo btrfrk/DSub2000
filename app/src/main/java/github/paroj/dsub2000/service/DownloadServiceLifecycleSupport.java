@@ -312,10 +312,6 @@ public class DownloadServiceLifecycleSupport {
 			// resume point in cachedPosition.
 			state.currentPlayingPosition = downloadService.getCachedPosition();
 		}
-		DownloadFile currentPlaying = downloadService.getCurrentPlaying();
-		if(currentPlaying != null) {
-			state.renameCurrent = currentPlaying.isWorkDone() && !currentPlaying.isCompleteFileAvailable();
-		}
 		state.changed = lastChange = new Date();
 
 		Log.i(TAG, "Serialized currentPlayingIndex: " + state.currentPlayingIndex + ", currentPlayingPosition: " + state.currentPlayingPosition);

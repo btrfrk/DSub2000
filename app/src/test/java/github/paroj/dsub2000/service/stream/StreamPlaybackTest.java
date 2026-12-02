@@ -287,6 +287,22 @@ public class StreamPlaybackTest {
         assertTrue(new TrackStore(cache, rendition).segments().isEmpty());
     }
 
+    @Test
+    public void clearDropsCachedDataAndEmptySegments() throws Exception {
+        Rendition byteRendition = bytes();
+        Rendition timeRendition = time();
+        server.endSeconds = 50;
+        new TrackWriter(streamCache, byteRendition, server, null, 128, 0).run();
+        new TrackWriter(streamCache, timeRendition, server, null, 16, 55).run();
+        assertTrue(new TrackStore(cache, byteRendition).isComplete());
+        assertTrue(TrackStore.isEmptySegment(timeRendition.segmentKey(55)));
+
+        streamCache.clear();
+
+        assertTrue(cache.getKeys().isEmpty());
+        assertFalse(TrackStore.isEmptySegment(timeRendition.segmentKey(55)));
+    }
+
     /** Waits for the real timeline (from the seek map), still before the player is ready. */
     private static void awaitSeekable(ExoPlayer player) throws Exception {
         while (!player.isCurrentMediaItemSeekable()) {

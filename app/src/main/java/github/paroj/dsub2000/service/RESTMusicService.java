@@ -1175,16 +1175,25 @@ public class RESTMusicService implements MusicService {
 				names, values, null, null, rate);
 	}
 
-	/** Servers whose extension lookup failed: they get the plain stream calls for this session. */
-	private static final Set<Integer> NO_EXTENSIONS = Collections.synchronizedSet(new HashSet<Integer>());
+	/** Servers that reported no OpenSubsonic extensions (keyed by instance + URL, for this session). */
+	private static final Set<String> NO_EXTENSIONS = Collections.synchronizedSet(new HashSet<String>());
 
-	private Set<String> extensionsOrNone(Context context, int instance) {
-		if (NO_EXTENSIONS.contains(instance)) return Collections.emptySet();
+	private Set<String> extensionsOrNone(Context context, int instance) throws Exception {
+		String serverKey = instance + ":" + Util.getPreferences(context).getString(Constants.PREFERENCES_KEY_SERVER_URL + instance, "");
+		if (NO_EXTENSIONS.contains(serverKey)) return Collections.emptySet();
 		try {
-			return getOpenSubsonicExtensions(context, null);
-		} catch (Exception e) {
+			Set<String> extensions = getOpenSubsonicExtensions(context, null);
+			if (extensions.isEmpty()) NO_EXTENSIONS.add(serverKey);
+			return extensions;
+		} catch (java.io.FileNotFoundException | org.xmlpull.v1.XmlPullParserException e) {
 			Log.w(TAG, "No OpenSubsonic extensions, streaming with plain calls", e);
-			NO_EXTENSIONS.add(instance);
+			NO_EXTENSIONS.add(serverKey);
+			return Collections.emptySet();
+		} catch (SubsonicRESTException e) {
+			// Auth errors (40-50) are real failures; other protocol errors mean the endpoint isn't usable.
+			if (e.getCode() >= 40 && e.getCode() <= 50) throw e;
+			Log.w(TAG, "No OpenSubsonic extensions, streaming with plain calls", e);
+			NO_EXTENSIONS.add(serverKey);
 			return Collections.emptySet();
 		}
 	}
