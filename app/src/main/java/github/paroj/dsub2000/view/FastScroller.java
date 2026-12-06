@@ -39,6 +39,10 @@ import static androidx.recyclerview.widget.RecyclerView.OnScrollListener;
 public class FastScroller extends LinearLayout {
 	private static final String TAG = FastScroller.class.getSimpleName();
 	private static final int BUBBLE_ANIMATION_DURATION = 100;
+	private static final int HANDLE_ANIMATION_DURATION = 200;
+	static final long HANDLE_HIDE_DELAY_MS = 1500;
+	private static final int HANDLE_TOUCH_LEFT_SLOP_DP = 12;
+	private static final int HANDLE_MIN_TOUCH_HEIGHT_DP = 48;
 	private static final int TRACK_SNAP_RANGE = 5;
 
 	private TextView bubble;
@@ -51,8 +55,12 @@ public class FastScroller extends LinearLayout {
 	private AdapterDataObserver adapterObserver;
 	private boolean visibleBubble = true;
 	private boolean hasScrolled = false;
+	private boolean handleVisible = false;
+	private boolean dragging = false;
 
 	private ObjectAnimator currentAnimator = null;
+	private ObjectAnimator handleAnimator = null;
+	private final Runnable hideHandleRunnable = this::hideHandle;
 
 	public FastScroller(final Context context,final AttributeSet attrs,final int defStyleAttr) {
 		super(context,attrs,defStyleAttr);
@@ -77,7 +85,7 @@ public class FastScroller extends LinearLayout {
 		bubble = (TextView)findViewById(R.id.fastscroller_bubble);
 		handle = findViewById(R.id.fastscroller_handle);
 		bubble.setVisibility(INVISIBLE);
-		setVisibility(GONE);
+		setVisibility(INVISIBLE);
 	}
 
 	@Override
@@ -88,15 +96,48 @@ public class FastScroller extends LinearLayout {
 	}
 
 	@Override
+	protected void onDetachedFromWindow() {
+		super.onDetachedFromWindow();
+		removeCallbacks(hideHandleRunnable);
+		if(handleAnimator != null) {
+			handleAnimator.cancel();
+			handleAnimator = null;
+		}
+		if(currentAnimator != null) {
+			currentAnimator.cancel();
+			currentAnimator = null;
+		}
+	}
+
+	private float dpToPx(int dp) {
+		return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, getResources().getDisplayMetrics());
+	}
+
+	boolean isPointInsideHandle(float x, float y) {
+		if(!handleVisible || getVisibility() != VISIBLE) {
+			return false;
+		}
+		if(x < (handle.getX() - dpToPx(HANDLE_TOUCH_LEFT_SLOP_DP))) {
+			return false;
+		}
+		float handleTop = handle.getY();
+		float handleHeight = handle.getHeight();
+		float extraY = Math.max(0f, (dpToPx(HANDLE_MIN_TOUCH_HEIGHT_DP) - handleHeight) / 2f);
+		return y >= (handleTop - extraY) && y <= (handleTop + handleHeight + extraY);
+	}
+
+	@Override
 	public boolean onTouchEvent(@NonNull MotionEvent event) {
 		final int action = event.getAction();
 		switch(action)
 		{
 			case MotionEvent.ACTION_DOWN:
-				if(event.getX() < (handle.getX() - 30)) {
+				if(!isPointInsideHandle(event.getX(), event.getY())) {
 					return false;
 				}
 
+				dragging = true;
+				showHandle();
 				if(currentAnimator != null)
 					currentAnimator.cancel();
 				if(bubble.getVisibility() == INVISIBLE) {
@@ -107,13 +148,23 @@ public class FastScroller extends LinearLayout {
 					hideBubble();
 				}
 				handle.setSelected(true);
+				setRecyclerViewPosition(event.getY());
+				return true;
 			case MotionEvent.ACTION_MOVE:
+				if(!dragging) {
+					return false;
+				}
 				setRecyclerViewPosition(event.getY());
 				return true;
 			case MotionEvent.ACTION_UP:
 			case MotionEvent.ACTION_CANCEL:
+				if(!dragging) {
+					return false;
+				}
+				dragging = false;
 				handle.setSelected(false);
 				hideBubble();
+				scheduleHideHandle();
 				return true;
 		}
 		return super.onTouchEvent(event);
@@ -130,7 +181,8 @@ public class FastScroller extends LinearLayout {
 		recyclerView.setVerticalScrollBarEnabled(true);
 		unregisterAdapter();
 		recyclerView = null;
-		setVisibility(View.GONE);
+		hasScrolled = false;
+		hideHandleImmediately();
 	}
 	public boolean isAttached() {
 		return recyclerView != null;
@@ -233,6 +285,71 @@ public class FastScroller extends LinearLayout {
 		currentAnimator.start();
 	}
 
+	private void showHandle() {
+		removeCallbacks(hideHandleRunnable);
+		if(handleAnimator != null) {
+			handleAnimator.cancel();
+			handleAnimator = null;
+		}
+		handle.setAlpha(1f);
+		setVisibility(VISIBLE);
+		handleVisible = true;
+	}
+
+	private void scheduleHideHandle() {
+		removeCallbacks(hideHandleRunnable);
+		if(handleVisible && !dragging) {
+			postDelayed(hideHandleRunnable, HANDLE_HIDE_DELAY_MS);
+		}
+	}
+
+	private void hideHandle() {
+		if(!handleVisible || dragging) {
+			return;
+		}
+		if(handleAnimator != null) {
+			handleAnimator.cancel();
+		}
+		handleAnimator = ObjectAnimator.ofFloat(handle, "alpha", handle.getAlpha(), 0f)
+				.setDuration(HANDLE_ANIMATION_DURATION);
+		handleAnimator.addListener(new AnimatorListenerAdapter() {
+			private boolean cancelled = false;
+
+			@Override
+			public void onAnimationCancel(Animator animation) {
+				cancelled = true;
+			}
+
+			@Override
+			public void onAnimationEnd(Animator animation) {
+				handleAnimator = null;
+				if(!cancelled) {
+					handleVisible = false;
+					setVisibility(INVISIBLE);
+				}
+			}
+		});
+		handleAnimator.start();
+	}
+
+	private void hideHandleImmediately() {
+		removeCallbacks(hideHandleRunnable);
+		if(handleAnimator != null) {
+			handleAnimator.cancel();
+			handleAnimator = null;
+		}
+		if(currentAnimator != null) {
+			currentAnimator.cancel();
+			currentAnimator = null;
+		}
+		dragging = false;
+		handleVisible = false;
+		handle.setSelected(false);
+		handle.setAlpha(1f);
+		bubble.setVisibility(INVISIBLE);
+		setVisibility(INVISIBLE);
+	}
+
 	private void registerAdapter() {
 		RecyclerView.Adapter newAdapter = recyclerView.getAdapter();
 		if(newAdapter != adapter) {
@@ -283,6 +400,15 @@ public class FastScroller extends LinearLayout {
 		public void onScrolled(RecyclerView rv,int dx,int dy) {
 			onUpdateScroll(dx, dy);
 		}
+
+		@Override
+		public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+			if(newState == RecyclerView.SCROLL_STATE_IDLE) {
+				scheduleHideHandle();
+			} else if(handleVisible) {
+				removeCallbacks(hideHandleRunnable);
+			}
+		}
 	}
 
 	private void onUpdateScroll(int dx, int dy) {
@@ -315,13 +441,18 @@ public class FastScroller extends LinearLayout {
 		setBubbleAndHandlePosition(height * proportion);
 
 		if((visibleRange * 2) < itemCount) {
-			if (!hasScrolled && (dx > 0 || dy > 0)) {
-				setVisibility(View.VISIBLE);
-				hasScrolled = true;
-				recyclerView.setVerticalScrollBarEnabled(false);
+			if(dx != 0 || dy != 0) {
+				if(!hasScrolled) {
+					hasScrolled = true;
+					recyclerView.setVerticalScrollBarEnabled(false);
+				}
+				showHandle();
+				if(!dragging && recyclerView.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) {
+					scheduleHideHandle();
+				}
 			}
-		} else if(hasScrolled) {
-			setVisibility(View.GONE);
+		} else if(hasScrolled || handleVisible) {
+			hideHandleImmediately();
 			hasScrolled = false;
 			recyclerView.setVerticalScrollBarEnabled(true);
 		}
