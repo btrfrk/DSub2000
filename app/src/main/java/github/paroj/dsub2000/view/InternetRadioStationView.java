@@ -22,6 +22,7 @@ import android.widget.TextView;
 import github.paroj.dsub2000.R;
 import github.paroj.dsub2000.domain.InternetRadioStation;
 import github.paroj.dsub2000.util.ImageLoader;
+import github.paroj.dsub2000.util.Util;
 
 public class InternetRadioStationView extends UpdateView<InternetRadioStation> {
 	private TextView titleView;
@@ -44,6 +45,9 @@ public class InternetRadioStationView extends UpdateView<InternetRadioStation> {
 		titleView = (TextView) findViewById(R.id.item_name);
 		moreButton = (ImageView) findViewById(R.id.item_more);
 		coverArtView = findViewById(R.id.item_art);
+		if(coverArtView != null) {
+			Util.sizeListArt(coverArtView);
+		}
 	}
 
 	protected void setObjectImpl(InternetRadioStation station) {

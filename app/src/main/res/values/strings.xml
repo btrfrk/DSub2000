@@ -486,6 +486,15 @@
 	<string name="settings.list_cover_art_summary">Show full-size cover art next to folders, albums and playlists instead of a small square</string>
 	<string name="settings.large_album_art">Large Album Art</string>
 	<string name="settings.large_album_art_summary">Display albums with large album art instead of in a list</string>
+	<string name="settings.generated_art_style">Generated Art Style</string>
+	<string name="settings.generated_art_style_pixel_grid">5×5 Pixel Grid</string>
+	<string name="settings.generated_art_style_bauhaus">Bauhaus</string>
+	<string name="settings.generated_art_style_plain">Plain</string>
+	<string name="settings.generated_art_palette">Generated Art Palette</string>
+	<string name="settings.generated_art_palette_risograph">Risograph Pop</string>
+	<string name="settings.generated_art_palette_swiss">Swiss Print</string>
+	<string name="settings.generated_art_palette_nordic">Nordic Ceramic</string>
+	<string name="settings.generated_art_palette_obsidian">Hi-Fi Obsidian</string>
 	<string name="settings.admin_enabled">Admin Enabled</string>
 	<string name="settings.admin_enabled_summary">Whether or not to display the admin listing in the pull out drawer</string>
 	<string name="settings.replay_gain">Replay Gain</string>

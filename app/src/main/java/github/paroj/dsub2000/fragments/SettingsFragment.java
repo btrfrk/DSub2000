@@ -59,6 +59,7 @@ import github.paroj.dsub2000.service.MusicService;
 import github.paroj.dsub2000.service.MusicServiceFactory;
 import github.paroj.dsub2000.service.stream.StreamCache;
 import github.paroj.dsub2000.util.Constants;
+import github.paroj.dsub2000.util.CoverArtGenerator;
 import github.paroj.dsub2000.util.FileUtil;
 import github.paroj.dsub2000.util.LoadingTask;
 import github.paroj.dsub2000.util.MediaRouteManager;
@@ -78,6 +79,8 @@ public class SettingsFragment extends PreferenceCompatFragment implements Shared
 	private final Map<String, ServerSettings> serverSettings = new LinkedHashMap<String, ServerSettings>();
 	private boolean testingConnection;
 	private ListPreference theme;
+	private ListPreference generatedArtStyle;
+	private ListPreference generatedArtPalette;
     private MaterialSwitchPreference colorActionBar;
     private ColorPickerPreference actionBarColor;
     private ColorPickerPreference actionBarColorNowPlaying;
@@ -256,6 +259,9 @@ public class SettingsFragment extends PreferenceCompatFragment implements Shared
                 int color = sharedPreferences.getInt(key, -1);
                 setColorIcon(actionBarColorNowPlaying, color);
             }
+        } else if (Constants.PREFERENCES_KEY_GENERATED_ART_STYLE.equals(key)
+                || Constants.PREFERENCES_KEY_GENERATED_ART_PALETTE.equals(key)) {
+            SubsonicActivity.getStaticImageLoader(context).clearCache();
         }
 
 		scheduleBackup();
@@ -272,6 +278,8 @@ public class SettingsFragment extends PreferenceCompatFragment implements Shared
 		internalSSIDDisplay = context.getResources().getString(R.string.settings_server_local_network_ssid_hint, internalSSID);
 
 		theme = (ListPreference) this.findPreference(Constants.PREFERENCES_KEY_THEME);
+		generatedArtStyle = (ListPreference) this.findPreference(Constants.PREFERENCES_KEY_GENERATED_ART_STYLE);
+		generatedArtPalette = (ListPreference) this.findPreference(Constants.PREFERENCES_KEY_GENERATED_ART_PALETTE);
 		maxBitrateWifi = (ListPreference) this.findPreference(Constants.PREFERENCES_KEY_MAX_BITRATE_WIFI);
 		maxBitrateMobile = (ListPreference) this.findPreference(Constants.PREFERENCES_KEY_MAX_BITRATE_MOBILE);
 		maxVideoBitrateWifi = (ListPreference) this.findPreference(Constants.PREFERENCES_KEY_MAX_VIDEO_BITRATE_WIFI);
@@ -440,6 +448,13 @@ public class SettingsFragment extends PreferenceCompatFragment implements Shared
 
 		if(theme != null) {
 			theme.setSummary(theme.getEntry());
+		}
+		if(generatedArtStyle != null) {
+			generatedArtStyle.setSummary(generatedArtStyle.getEntry());
+		}
+		if(generatedArtPalette != null) {
+			generatedArtPalette.setSummary(generatedArtPalette.getEntry());
+			generatedArtPalette.setEnabled(Util.getGeneratedArtStyle(context) != CoverArtGenerator.Style.PLAIN);
 		}
 		if(openToTab != null) {
 			openToTab.setSummary(openToTab.getEntry());
