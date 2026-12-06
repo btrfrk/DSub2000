@@ -118,6 +118,7 @@ public class SubsonicActivity extends AppCompatActivity implements OnItemSelecte
 	public static final int PERMISSIONS_REQUEST_POST_NOTIFICATIONS = 3;
 
 	private final List<Runnable> afterServiceAvailable = new ArrayList<>();
+	private String generatedArtKey;
 	private boolean drawerIdle = true;
 	private boolean destroyed = false;
 	private boolean finished = false;
@@ -334,7 +335,11 @@ public class SubsonicActivity extends AppCompatActivity implements OnItemSelecte
             boolean isActionBarColoredUpdated = actionbarColored != prefs.getBoolean(Constants.PREFERENCES_KEY_COLOR_ACTION_BAR, true);
             boolean isActionBarCustomColorUpdated = actionbarCustomColor != prefs.getInt(Constants.PREFERENCES_KEY_ACTION_BAR_COLOR, -1);
             boolean isActionBarNowPlayingCustomColorUpdated = actionbarNowPlayingCustomColor != prefs.getInt(Constants.PREFERENCES_KEY_ACTION_BAR_NOW_PLAYING_COLOR, -1);
-            if (isThemeUpdated || isFullScreenUpdated || isActionBarColoredUpdated || isActionBarCustomColorUpdated || isActionBarNowPlayingCustomColorUpdated) {
+            boolean isGeneratedArtUpdated = generatedArtKey != null && !generatedArtKey.equals(Util.getGeneratedArtCacheTag(this));
+            if (isThemeUpdated || isFullScreenUpdated || isActionBarColoredUpdated || isActionBarCustomColorUpdated || isActionBarNowPlayingCustomColorUpdated || isGeneratedArtUpdated) {
+                if (isGeneratedArtUpdated) {
+                    getImageLoader().clearCache();
+                }
                 restart();
                 overridePendingTransition(R.anim.fade_in, R.anim.fade_out);
                 DrawableTint.clearCache();
@@ -1199,6 +1204,7 @@ public class SubsonicActivity extends AppCompatActivity implements OnItemSelecte
 		actionbarColored = prefs.getBoolean(Constants.PREFERENCES_KEY_COLOR_ACTION_BAR, true);
         actionbarCustomColor = prefs.getInt(Constants.PREFERENCES_KEY_ACTION_BAR_COLOR, -1);
         actionbarNowPlayingCustomColor = prefs.getInt(Constants.PREFERENCES_KEY_ACTION_BAR_NOW_PLAYING_COLOR, -1);
+        generatedArtKey = Util.getGeneratedArtCacheTag(this);
 	}
 	// The action bar is drawn behind the status bar, so its colour decides the contrast of the status bar icons.
 	private void applyEdgeToEdge() {

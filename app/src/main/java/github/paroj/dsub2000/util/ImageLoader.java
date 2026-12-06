@@ -20,7 +20,6 @@ package github.paroj.dsub2000.util;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.TransitionDrawable;
@@ -66,8 +65,6 @@ public class ImageLoader {
 	private final int avatarSizeDefault;
 	private boolean clearingCache = false;
 	private final int cacheSize;
-
-	private final static int[] COLORS = {0xFF33B5E5, 0xFFAA66CC, 0xFF99CC00, 0xFFFFBB33, 0xFFFF4444};
 
 	public ImageLoader(Context context) {
 		this.context = context;
@@ -127,47 +124,52 @@ public class ImageLoader {
 		}
 	}
 
-	private Bitmap getUnknownImage(MusicDirectory.Entry entry, int size) {
-		String key;
-		int color;
-		if(entry == null) {
-			key = getKey("unknown", size);
-			color = COLORS[0];
-
-			return getUnknownImage(key, size, color, null, null);
-		} else {
-			key = getKey(entry.getId() + "unknown", size);
-			String hash;
-			if(entry.getAlbum() != null) {
-				hash = entry.getAlbum();
-			} else if(entry.getDisplayArtist() != null) {
-				hash = entry.getDisplayArtist();
-			} else {
-				hash = entry.getId();
-			}
-			color = COLORS[Math.abs(hash.hashCode()) % COLORS.length];
-
-			return getUnknownImage(key, size, color, entry.getAlbum(), entry.getDisplayArtist());
+	static String getSeed(MusicDirectory.Entry entry) {
+		if (entry == null) {
+			return "unknown";
 		}
+		String album = entry.getAlbum();
+		if (album != null && !album.isEmpty()) {
+			String artist = entry.getDisplayArtist();
+			return (artist != null && !artist.isEmpty()) ? artist + " / " + album : album;
+		}
+		String title = entry.getTitle();
+		if (title != null && !title.isEmpty()) {
+			return title;
+		}
+		String artist = entry.getDisplayArtist();
+		if (artist != null && !artist.isEmpty()) {
+			return artist;
+		}
+		return entry.getId() != null ? entry.getId() : "unknown";
 	}
-	private Bitmap getUnknownImage(String key, int size, int color, String topText, String bottomText) {
+
+	private Bitmap getUnknownImage(MusicDirectory.Entry entry, int size) {
+		return getUnknownImage(getSeed(entry), size);
+	}
+
+	private Bitmap getUnknownImage(String seed, int size) {
+		String safeSeed = (seed != null && !seed.isEmpty()) ? seed : "unknown";
+		CoverArtGenerator.Style style = Util.getGeneratedArtStyle(context);
+		CoverArtGenerator.Palette palette = Util.getGeneratedArtPalette(context);
+		int plainColor = Util.getArtPlaceholderColor(context);
+		String keySeed = (style == CoverArtGenerator.Style.PLAIN)
+			? Integer.toHexString(plainColor)
+			: safeSeed;
+		String key = getKey("gen:" + style.key + ":" + palette.key + ":" + keySeed, size);
+
 		Bitmap bitmap = cache.get(key);
-		if(bitmap == null) {
-			bitmap = createUnknownImage(size, color, topText, bottomText);
+		if (bitmap == null || bitmap.isRecycled()) {
+			bitmap = CoverArtGenerator.generate(safeSeed, size, style, palette, plainColor);
 			cache.put(key, bitmap);
 		}
-
 		return bitmap;
 	}
-	private Bitmap createUnknownImage(int size, int primaryColor, String topText, String bottomText) {
-		Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-		Canvas canvas = new Canvas(bitmap);
 
-		// btrfrk: a plain neutral square instead of the coloured block with
-		// album/artist text, which the UI shows anyway.
-		canvas.drawColor(context.getColor(R.color.artPlaceholder));
-
-		return bitmap;
+	public void loadUnknownImage(View view, String seed, boolean large, boolean crossfade) {
+		int size = large ? imageSizeLarge : imageSizeDefault;
+		Bitmap bitmap = getUnknownImage(seed, size);
+		setImage(view, Util.createDrawableFromBitmap(context, bitmap), crossfade);
 	}
 
 	public Bitmap getCachedImage(Context context, MusicDirectory.Entry entry, boolean large) {
@@ -218,7 +220,7 @@ public class ImageLoader {
 		Bitmap bitmap;
 		if (entry == null || entry.getCoverArt() == null) {
 			bitmap = getUnknownImage(entry, size);
-			setImage(view, Util.createDrawableFromBitmap(context, bitmap), crossfade);
+			setImage(view, Util.createDrawableFromBitmap(context, bitmap), false);
 			return null;
 		}
 
@@ -241,13 +243,15 @@ public class ImageLoader {
 	}
 
 	public SilentBackgroundTask<Void> loadImage(View view, String url, boolean large) {
+		return loadImage(view, url, large, url);
+	}
+
+	public SilentBackgroundTask<Void> loadImage(View view, String url, boolean large, final String fallbackSeed) {
 		Bitmap bitmap;
-		int size = large ? imageSizeLarge : imageSizeDefault;
+		final int size = large ? imageSizeLarge : imageSizeDefault;
 		if (url == null) {
-			String key = getKey(url + "unknown", size);
-			int color = COLORS[Math.abs(key.hashCode()) % COLORS.length];
-			bitmap = getUnknownImage(key, size, color, null, null);
-			setImage(view, Util.createDrawableFromBitmap(context, bitmap), true);
+			bitmap = getUnknownImage(fallbackSeed, size);
+			setImage(view, Util.createDrawableFromBitmap(context, bitmap), false);
 			return null;
 		}
 
@@ -259,7 +263,13 @@ public class ImageLoader {
 		}
 		setImage(view, null, false);
 
-		SilentBackgroundTask<Void> task = new ViewUrlTask(view.getContext(), view, url, size);
+		SilentBackgroundTask<Void> task = new ViewUrlTask(view.getContext(), view, url, size) {
+			@Override
+			protected void failedToDownload() {
+				Bitmap fallback = getUnknownImage(fallbackSeed, size);
+				setImage(view, Util.createDrawableFromBitmap(context, fallback), true);
+			}
+		};
 		task.execute();
 		return task;
 	}
@@ -311,7 +321,7 @@ public class ImageLoader {
 		String id;
 		if(Util.isOffline(context)) {
 			id = PLAYLIST_PREFIX + playlist.getName();
-			entry.setTitle(playlist.getComment());
+			entry.setTitle(playlist.getName() != null ? playlist.getName() : playlist.getComment());
 		} else {
 			id = PLAYLIST_PREFIX + playlist.getId();
 			entry.setTitle(playlist.getName());
@@ -442,7 +452,10 @@ public class ImageLoader {
 				mDrawable = Util.createDrawableFromBitmap(mContext, bitmap);
 			} catch (Throwable x) {
 				Log.e(TAG, "Failed to download album art.", x);
-				cancelled.set(true);
+				if (!isCancelled()) {
+					Bitmap fallback = getUnknownImage(mEntry, mSize);
+					mDrawable = Util.createDrawableFromBitmap(mContext, fallback);
+				}
 			}
 
 			return null;
@@ -513,14 +526,12 @@ public class ImageLoader {
 
 				// Figure out whether we are going to get a artist image or the standard image
 				if (url != null && !"".equals(url.trim())) {
-					// If getting the artist image fails for any reason, retry for the standard version
+					// If getting the artist image fails for any reason, fall back to generated art
 					subTask = new ViewUrlTask(mContext, mView, url, mSize) {
 						@Override
 						protected void failedToDownload() {
-							// Call loadImage so we can take advantage of all of it's logic checks
-							loadImage(mView, mEntry, mSize == imageSizeLarge, mCrossfade);
-
-							// Delete subTask so it doesn't get called in done
+							Bitmap fallback = getUnknownImage(mEntry, mSize);
+							setImage(mView, Util.createDrawableFromBitmap(mContext, fallback), mCrossfade);
 							subTask = null;
 						}
 					};
@@ -547,7 +558,11 @@ public class ImageLoader {
 				subTask.doInBackground();
 			} catch (Throwable x) {
 				Log.e(TAG, "Failed to get artist info", x);
-				cancelled.set(true);
+				if (!isCancelled()) {
+					Bitmap fallback = getUnknownImage(mEntry, mSize);
+					mDrawable = Util.createDrawableFromBitmap(mContext, fallback);
+					subTask = null;
+				}
 			}
 			return null;
 		}
@@ -592,7 +607,6 @@ public class ImageLoader {
 				}
 			} catch (Throwable x) {
 				Log.e(TAG, "Failed to download from url " + mUrl, x);
-				cancelled.set(true);
 			}
 
 			return null;

@@ -30,6 +30,7 @@ import github.paroj.dsub2000.util.ImageLoader;
 import github.paroj.dsub2000.util.SyncUtil;
 import github.paroj.dsub2000.util.FileUtil;
 import github.paroj.dsub2000.util.TouchDelegateUtil;
+import github.paroj.dsub2000.util.Util;
 
 import java.io.File;
 
@@ -67,6 +68,9 @@ public class PodcastChannelView extends UpdateView<PodcastChannel> {
 		});
         TouchDelegateUtil.expandTouchArea(moreButton);
 		coverArtView = findViewById(R.id.item_art);
+		if(coverArtView != null && !largeCell) {
+			Util.sizeListArt(coverArtView);
+		}
 	}
 
 	protected void setObjectImpl(PodcastChannel channel) {

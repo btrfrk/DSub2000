@@ -26,6 +26,7 @@ import android.media.AudioFocusRequest;
 
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.content.ClipboardManager;
 import android.content.ClipData;
@@ -476,8 +477,8 @@ public final class Util {
 	}
 	/**
 	 * Shrinks the art of a list row to a small square, so that all list rows
-	 * share one height, unless full-size list art is on. The placeholder
-	 * colour shows while the art loads and where a row has none.
+	 * share one height, unless full-size list art is on. The subtle surface
+	 * tint shows only while real art is loading; artless rows draw generated art.
 	 */
 	public static void sizeListArt(View art) {
 		if(isLargeListArt(art.getContext())) {
@@ -491,7 +492,30 @@ public final class Util {
 		params.height = size;
 		params.setMargins(margin, margin, 0, margin);
 		art.setLayoutParams(params);
-		art.setBackgroundColor(art.getContext().getColor(R.color.artPlaceholder));
+		art.setBackgroundColor(getArtPlaceholderColor(art.getContext()));
+	}
+
+	public static int getArtPlaceholderColor(Context context) {
+		int fallback = context.getColor(R.color.artPlaceholder);
+		return MaterialColors.getColor(context, R.attr.colorSurfaceContainerHigh, fallback);
+	}
+
+	public static CoverArtGenerator.Style getGeneratedArtStyle(Context context) {
+		String key = getPreferences(context).getString(
+			Constants.PREFERENCES_KEY_GENERATED_ART_STYLE,
+			CoverArtGenerator.Style.PIXEL_GRID.key);
+		return CoverArtGenerator.Style.fromKey(key);
+	}
+
+	public static CoverArtGenerator.Palette getGeneratedArtPalette(Context context) {
+		String key = getPreferences(context).getString(
+			Constants.PREFERENCES_KEY_GENERATED_ART_PALETTE,
+			CoverArtGenerator.Palette.RISOGRAPH.key);
+		return CoverArtGenerator.Palette.fromKey(key);
+	}
+
+	public static String getGeneratedArtCacheTag(Context context) {
+		return getGeneratedArtStyle(context).key + ":" + getGeneratedArtPalette(context).key;
 	}
 
 	public static boolean isTagBrowsing(Context context) {

@@ -170,6 +170,8 @@ public final class Constants {
 	public static final String PREFERENCES_KEY_SONG_PRESS_ACTION = "songPressAction";
 	public static final String PREFERENCES_KEY_LARGE_ALBUM_ART = "largeAlbumArt";
 	public static final String PREFERENCES_KEY_LIST_COVER_ART = "listCoverArt";
+	public static final String PREFERENCES_KEY_GENERATED_ART_STYLE = "generatedArtStyle";
+	public static final String PREFERENCES_KEY_GENERATED_ART_PALETTE = "generatedArtPalette";
 	public static final String PREFERENCES_KEY_ADMIN_ENABLED = "adminEnabled";
 	public static final String PREFERENCES_KEY_PLAYLIST_NAME = "suggestedPlaylistName";
 	public static final String PREFERENCES_KEY_PLAYLIST_ID = "suggestedPlaylistId";

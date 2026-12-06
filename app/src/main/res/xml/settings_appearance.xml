@@ -94,6 +94,20 @@
 			android:summary="@string/settings.large_album_art_summary"
 			android:key="largeAlbumArt"
 			android:defaultValue="true"/>
+
+		<ListPreference
+			android:title="@string/settings.generated_art_style"
+			android:key="generatedArtStyle"
+			android:defaultValue="pixel_grid"
+			android:entryValues="@array/generatedArtStyleValues"
+			android:entries="@array/generatedArtStyleNames"/>
+
+		<ListPreference
+			android:title="@string/settings.generated_art_palette"
+			android:key="generatedArtPalette"
+			android:defaultValue="risograph"
+			android:entryValues="@array/generatedArtPaletteValues"
+			android:entries="@array/generatedArtPaletteNames"/>
 	</PreferenceCategory>
 
 	<PreferenceCategory

@@ -243,4 +243,28 @@
 		<item>@string/settings.song_press_play_next</item>
 		<item>@string/settings.song_press_play_last</item>
 	</string-array>
+
+	<string-array name="generatedArtStyleValues">
+		<item>pixel_grid</item>
+		<item>bauhaus</item>
+		<item>plain</item>
+	</string-array>
+	<string-array name="generatedArtStyleNames">
+		<item>@string/settings.generated_art_style_pixel_grid</item>
+		<item>@string/settings.generated_art_style_bauhaus</item>
+		<item>@string/settings.generated_art_style_plain</item>
+	</string-array>
+
+	<string-array name="generatedArtPaletteValues">
+		<item>risograph</item>
+		<item>swiss</item>
+		<item>nordic</item>
+		<item>obsidian</item>
+	</string-array>
+	<string-array name="generatedArtPaletteNames">
+		<item>@string/settings.generated_art_palette_risograph</item>
+		<item>@string/settings.generated_art_palette_swiss</item>
+		<item>@string/settings.generated_art_palette_nordic</item>
+		<item>@string/settings.generated_art_palette_obsidian</item>
+	</string-array>
 </resources>

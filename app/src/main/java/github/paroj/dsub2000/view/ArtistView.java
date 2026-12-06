@@ -25,6 +25,7 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
 import github.paroj.dsub2000.R;
+import github.paroj.dsub2000.activity.SubsonicActivity;
 import github.paroj.dsub2000.domain.Artist;
 import github.paroj.dsub2000.domain.MusicDirectory;
 import github.paroj.dsub2000.util.FileUtil;
@@ -83,13 +84,15 @@ public class ArtistView extends UpdateView2<Artist, Void> {
     	titleView.setText(artist.getName());
 		file = FileUtil.getArtistDirectory(context, artist);
 
+		String seed = artist.getName() != null ? artist.getName() : artist.getId();
 		if(imageLoader == null || (artist.getCoverArt() == null && artist.getArtistImageUrl() == null)) {
 			if(Util.isLargeListArt(context)) {
 				coverArtView.setVisibility(GONE);
 			} else {
-				// The small square stays as a placeholder, like album rows.
+				// Top-level parent folders (e.g. genres) and artless artists get generated art.
 				coverArtView.setVisibility(VISIBLE);
-				((ImageView) coverArtView).setImageDrawable(null);
+				ImageLoader loader = imageLoader != null ? imageLoader : SubsonicActivity.getStaticImageLoader(context);
+				loader.loadUnknownImage(coverArtView, seed, false, false);
 			}
 			imageTask = null;
 		} else if(artist.getCoverArt() != null) {
@@ -99,7 +102,7 @@ public class ArtistView extends UpdateView2<Artist, Void> {
 			imageTask = imageLoader.loadImage(coverArtView, entry, false, false);
 		} else {
 			coverArtView.setVisibility(VISIBLE);
-			imageTask = imageLoader.loadImage(coverArtView, artist.getArtistImageUrl(), false);
+			imageTask = imageLoader.loadImage(coverArtView, artist.getArtistImageUrl(), false, seed);
 		}
     }
     
