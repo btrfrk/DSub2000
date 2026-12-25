@@ -189,9 +189,9 @@ public class DownloadFile {
 		}
 		if(current != null) {
 			TrackStore store = new TrackStore(StreamCache.get(context).cache, current);
-			long length = store.contentLength(store.fullKey());
-			if(length > 0) {
-				return length;
+			long streamLength = store.contentLength(store.fullKey());
+			if(streamLength > 0) {
+				return streamLength;
 			}
 		}
 		if(song.getDuration() == null) {
